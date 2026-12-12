@@ -254,3 +254,45 @@ class TestJsonWebTokens:
 
     def test_plain_base64_json_is_not_a_token(self) -> None:
         assert _messages("client.py", 'blob = "eyJhbGciOiJIUzI1NiJ9"') == []
+
+
+class TestPasswordInUrl:
+    @pytest.mark.parametrize(
+        ("line", "snippet"),
+        [
+            (
+                "DATABASE_URL=postgres://app:{}@db.internal:5432/prod",
+                "DATABASE_URL=postgres://app:{}****@db.internal:5432/prod",
+            ),
+            (
+                'engine = create_engine("mysql+pymysql://root:{}@10.0.0.5/shop")',
+                'engine = create_engine("mysql+pymysql://root:{}****@10.0.0.5/shop")',
+            ),
+            ("REDIS=redis://:{}@cache:6379/0", "REDIS=redis://:{}****@cache:6379/0"),
+            ("amqp://svc:{}@[::1]:5672", "amqp://svc:{}****@[::1]:5672"),
+        ],
+    )
+    def test_password_is_reported_and_redacted(self, line: str, snippet: str) -> None:
+        password = tokens.pseudo_random(16)
+        (finding,) = _run(added_file("settings.env", [line.format(password)]))
+        assert finding.message == "Password in URL detected"
+        assert finding.snippet == snippet.format(password[:4])
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "https://example.com/path?x=1",
+            "git@github.com:owner/repo.git",
+            "postgres://db.internal:5432/prod",
+            "postgres://app@db.internal/prod",
+            "see http://localhost:8080/admin@v2",
+            "mailto:someone@example.com",
+            "time 12:30:45@server",
+        ],
+    )
+    def test_urls_without_a_password_are_ignored(self, line: str) -> None:
+        assert _messages("notes.txt", line) == []
+
+    def test_provider_token_as_password_keeps_its_own_name(self) -> None:
+        line = f"https://oauth2:{tokens.gitlab_token()}@gitlab.com/group/project.git"
+        assert _messages("ci.sh", line) == ["GitLab token detected"]

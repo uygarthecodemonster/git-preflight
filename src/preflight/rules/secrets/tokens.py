@@ -103,6 +103,12 @@ TOKEN_PATTERNS: tuple[TokenPattern, ...] = (
         r"PRIVATE KEY(?: BLOCK)?-----)",
         sensitive=False,
     ),
+    # scheme://user:password@host. Listed last so a provider token used as
+    # the password is reported under its own, more specific name.
+    _pattern(
+        "Password in URL",
+        r"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@'\"]*:(?P<secret>[^\s:/@'\"]{3,})@[A-Za-z0-9\[]",
+    ),
 )
 
 
