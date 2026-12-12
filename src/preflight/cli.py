@@ -23,12 +23,20 @@ from typer.core import TyperGroup
 
 from preflight import __version__
 from preflight.config import ConfigError
-from preflight.git import DiffMode, DiffSource, GitError
+from preflight.git import (
+    DiffMode,
+    DiffSource,
+    GitError,
+    commit_subjects,
+    default_base,
+    repo_root,
+)
 from preflight.parser import DiffParseError
 from preflight.report.json_report import render_json
 from preflight.report.sarif import render_sarif
 from preflight.report.terminal import render_terminal
 from preflight.runner import CheckResult, run_check
+from preflight.summary import build_pr_summary
 
 EXIT_OK = 0
 EXIT_FINDINGS = 1
@@ -184,6 +192,59 @@ def _render(result: CheckResult, output_format: OutputFormat, *, strict: bool) -
     stream = io.StringIO()
     render_terminal(result, Console(file=stream, color_system=None))
     return stream.getvalue()
+
+
+@app.command("pr-summary")
+def pr_summary(
+    branch: Annotated[
+        str | None,
+        typer.Option(
+            "--branch",
+            metavar="BASE",
+            help="Describe the commits since this branch diverged from BASE. "
+            "Detected from the remote's default branch when omitted.",
+        ),
+    ] = None,
+    staged: Annotated[
+        bool, typer.Option("--staged", help="Describe the staged changes instead of a branch.")
+    ] = False,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", "-o", metavar="FILE", help="Write the Markdown to FILE."),
+    ] = None,
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", "-c", metavar="FILE", help="Use this config file."),
+    ] = None,
+) -> None:
+    """Draft a pull request description in Markdown.
+
+    The text is derived from the diff and the check results alone, so it is
+    the same every time for the same change. Always exits with 0 when a
+    summary was produced: this command drafts, it does not gate.
+    """
+    if staged and branch:
+        fail("--staged and --branch cannot be combined; choose one comparison")
+    try:
+        root = repo_root(Path.cwd())
+        source = DiffSource(DiffMode.STAGED) if staged else _branch_source(root, branch)
+        result = run_check(root, source, config_path=config)
+        commits = commit_subjects(root, source.base) if source.base else []
+    except (GitError, ConfigError, DiffParseError) as error:
+        fail(error)
+    text = build_pr_summary(result, commits)
+    if out is None:
+        typer.echo(text, nl=False)
+    else:
+        write_text(out, text)
+        typer.echo(f"preflight: wrote {out}", err=True)
+
+
+def _branch_source(root: Path, branch: str | None) -> DiffSource:
+    base = branch or default_base(root)
+    if base is None:
+        fail("cannot detect a base branch; pass --branch BASE, or --staged for staged changes")
+    return DiffSource(DiffMode.BRANCH, base)
 
 
 def write_text(path: Path, text: str) -> None:
