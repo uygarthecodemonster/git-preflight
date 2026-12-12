@@ -16,10 +16,15 @@ _SECRET_GROUP = "secret"
 
 @dataclass(frozen=True)
 class TokenPattern:
-    """A credential format. The ``secret`` group marks the sensitive part."""
+    """A credential format. The ``secret`` group marks the sensitive part.
+
+    ``sensitive`` is False when the match only announces a secret, as a
+    private key header does, and can be shown as it is.
+    """
 
     name: str
     regex: re.Pattern[str]
+    sensitive: bool = True
 
     def find(self, content: str) -> Iterator[tuple[int, int]]:
         """Yield the ``(start, end)`` span of every secret in ``content``."""
@@ -27,8 +32,8 @@ class TokenPattern:
             yield match.span(_SECRET_GROUP)
 
 
-def _pattern(name: str, regex: str) -> TokenPattern:
-    return TokenPattern(name=name, regex=re.compile(regex))
+def _pattern(name: str, regex: str, *, sensitive: bool = True) -> TokenPattern:
+    return TokenPattern(name=name, regex=re.compile(regex), sensitive=sensitive)
 
 
 TOKEN_PATTERNS: tuple[TokenPattern, ...] = (
@@ -49,17 +54,35 @@ TOKEN_PATTERNS: tuple[TokenPattern, ...] = (
     # they still grant API access to the account's test data.
     _pattern("Stripe API key", r"\b(?P<secret>[sr]k_(?:live|test)_[A-Za-z0-9]{24,99})\b"),
     _pattern("Stripe webhook secret", r"\b(?P<secret>whsec_[A-Za-z0-9]{32,})\b"),
+    # PEM and OpenSSH private keys, and armoured PGP private key blocks. The
+    # key material is on the following lines, so the header is enough.
+    _pattern(
+        "Private key",
+        r"(?P<secret>-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED|PGP) )?"
+        r"PRIVATE KEY(?: BLOCK)?-----)",
+        sensitive=False,
+    ),
 )
 
 
-def find_known_tokens(content: str) -> list[tuple[int, int, str]]:
-    """Return ``(start, end, pattern name)`` for each token, without overlaps."""
-    found: list[tuple[int, int, str]] = []
+@dataclass(frozen=True)
+class TokenMatch:
+    """Where a known token sits on a line."""
+
+    start: int
+    end: int
+    name: str
+    sensitive: bool
+
+
+def find_known_tokens(content: str) -> list[TokenMatch]:
+    """Return every token on the line, left to right and without overlaps."""
+    found: list[TokenMatch] = []
     for pattern in TOKEN_PATTERNS:
         for start, end in pattern.find(content):
-            if all(end <= other_start or start >= other_end for other_start, other_end, _ in found):
-                found.append((start, end, pattern.name))
-    return sorted(found)
+            if all(end <= other.start or start >= other.end for other in found):
+                found.append(TokenMatch(start, end, pattern.name, pattern.sensitive))
+    return sorted(found, key=lambda match: match.start)
 
 
 class KnownTokenRule(LineRule):
@@ -75,6 +98,7 @@ class KnownTokenRule(LineRule):
         tokens = find_known_tokens(line.content)
         if not tokens:
             return
-        snippet = redact_spans(line.content, [(start, end) for start, end, _ in tokens])
-        for _, _, name in tokens:
-            yield self.finding(file, f"{name} detected", line=line, snippet=snippet)
+        spans = [(token.start, token.end) for token in tokens if token.sensitive]
+        snippet = redact_spans(line.content, spans)
+        for token in tokens:
+            yield self.finding(file, f"{token.name} detected", line=line, snippet=snippet)

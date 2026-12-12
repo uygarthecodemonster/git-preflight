@@ -46,3 +46,8 @@ def stripe_key(seed: str = "0", kind: str = "sk", mode: str = "live") -> str:
 
 def stripe_webhook_secret(seed: str = "0") -> str:
     return "whsec_" + pseudo_random(32, ALNUM, seed)
+
+
+def private_key_header(kind: str = "RSA") -> str:
+    label = f"{kind} PRIVATE KEY" if kind else "PRIVATE KEY"
+    return "-----BEGIN " + label + ("-----" if kind != "PGP" else " BLOCK-----")

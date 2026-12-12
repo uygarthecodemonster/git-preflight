@@ -117,3 +117,34 @@ class TestStripeKeys:
 
     def test_short_key_is_not_a_secret(self) -> None:
         assert _messages("billing.js", f"const key = '{tokens.stripe_key()[:20]}';") == []
+
+
+class TestPrivateKeys:
+    @pytest.mark.parametrize("kind", ["RSA", "EC", "DSA", "OPENSSH", "ENCRYPTED", "PGP", ""])
+    def test_key_types(self, kind: str) -> None:
+        header = tokens.private_key_header(kind)
+        (finding,) = _run(added_file("deploy/id_key.pem", [header, "MIIEvQIBADANBg"]))
+        assert finding.message == "Private key detected"
+        assert finding.line == 1
+
+    def test_header_is_shown_without_redaction(self) -> None:
+        header = tokens.private_key_header("OPENSSH")
+        (finding,) = _run(added_file("id_ed25519", [header]))
+        assert finding.snippet == header
+
+    def test_key_embedded_in_a_string(self) -> None:
+        line = f'KEY = "{tokens.private_key_header()}\\nMIIEvQIBADANBg..."'
+        assert _messages("settings.py", line) == ["Private key detected"]
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "-----BEGIN PUBLIC KEY-----",
+            "-----BEGIN CERTIFICATE-----",
+            "-----BEGIN RSA PUBLIC KEY-----",
+            "-----END RSA PRIVATE KEY-----",
+            "BEGIN PRIVATE KEY",
+        ],
+    )
+    def test_public_material_and_footers_are_not_private_keys(self, line: str) -> None:
+        assert _messages("certs/server.pem", line) == []
