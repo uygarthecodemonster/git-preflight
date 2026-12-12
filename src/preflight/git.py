@@ -4,7 +4,22 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
+
+# Options that make the diff independent of the user's git configuration:
+# no colour codes, no external diff or textconv filters, default prefixes
+# even with diff.noprefix or diff.mnemonicPrefix set, and rename detection
+# even with diff.renames disabled.
+_DIFF_OPTIONS = (
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--find-renames",
+)
 
 
 class GitError(Exception):
@@ -45,3 +60,69 @@ def repo_root(cwd: Path) -> Path:
             raise GitError(f"not inside a git repository: {cwd}") from error
         raise
     return Path(output.strip())
+
+
+class DiffMode(StrEnum):
+    """Which two states of the repository are compared."""
+
+    STAGED = "staged"
+    UNSTAGED = "unstaged"
+    ALL = "all"
+    BRANCH = "branch"
+
+
+@dataclass(frozen=True)
+class DiffSource:
+    """A comparison to run: a mode, plus the base ref for branch mode."""
+
+    mode: DiffMode = DiffMode.STAGED
+    base: str | None = None
+
+    @property
+    def description(self) -> str:
+        """A phrase for reports: what was checked."""
+        if self.mode is DiffMode.BRANCH:
+            return f"changes since {self.base}"
+        return {
+            DiffMode.STAGED: "staged changes",
+            DiffMode.UNSTAGED: "unstaged changes",
+            DiffMode.ALL: "staged and unstaged changes",
+        }[self.mode]
+
+
+def read_diff(root: Path, source: DiffSource) -> str:
+    """Return the unified diff for ``source`` in the repository at ``root``."""
+    if source.mode is DiffMode.STAGED:
+        revisions = ["--cached"]
+    elif source.mode is DiffMode.UNSTAGED:
+        revisions = []
+    elif source.mode is DiffMode.ALL:
+        revisions = [_head_or_empty_tree(root)]
+    else:
+        if not source.base:
+            raise GitError("branch mode needs a base ref")
+        revisions = [f"{source.base}...HEAD"]
+    try:
+        return run_git(["diff", *_DIFF_OPTIONS, *revisions, "--"], root)
+    except GitError as error:
+        if source.mode is DiffMode.BRANCH:
+            raise GitError(f"cannot compare against {source.base!r}: {error}") from error
+        raise
+
+
+def has_commits(root: Path) -> bool:
+    """False in a freshly initialised repository, where HEAD points nowhere."""
+    try:
+        run_git(["rev-parse", "--verify", "--quiet", "HEAD"], root)
+    except GitError:
+        return False
+    return True
+
+
+def _head_or_empty_tree(root: Path) -> str:
+    """``HEAD``, or the empty tree when there is no commit to compare with."""
+    if has_commits(root):
+        return "HEAD"
+    # Hashing an empty tree gives its ID in the repository's own hash
+    # algorithm, so this also works in SHA-256 repositories.
+    return run_git(["hash-object", "-t", "tree", "--stdin"], root, stdin="").strip()

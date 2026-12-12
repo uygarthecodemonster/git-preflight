@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from preflight.git import GitError, repo_root, run_git
+from preflight.git import DiffMode, DiffSource, GitError, has_commits, read_diff, repo_root, run_git
+from preflight.parser import parse_diff
 from tests.conftest import GitRepo
 
 
@@ -58,3 +59,100 @@ class TestRepoRoot:
     def test_outside_a_repository(self, tmp_path: Path, isolated_git_env: None) -> None:
         with pytest.raises(GitError, match="not inside a git repository"):
             repo_root(tmp_path)
+
+
+def _paths(repo: GitRepo, source: DiffSource) -> list[str]:
+    return [file.path for file in parse_diff(read_diff(repo.root, source))]
+
+
+@pytest.fixture
+def worked_repo(repo: GitRepo) -> GitRepo:
+    """One commit, then one staged file and one unstaged edit."""
+    repo.write("committed.txt", "v1\n")
+    repo.commit("initial")
+    repo.write("staged.txt", "new\n")
+    repo.stage("staged.txt")
+    repo.write("committed.txt", "v2\n")
+    return repo
+
+
+class TestReadDiff:
+    def test_staged_is_the_default(self, worked_repo: GitRepo) -> None:
+        assert DiffSource() == DiffSource(DiffMode.STAGED)
+        assert _paths(worked_repo, DiffSource()) == ["staged.txt"]
+
+    def test_unstaged(self, worked_repo: GitRepo) -> None:
+        assert _paths(worked_repo, DiffSource(DiffMode.UNSTAGED)) == ["committed.txt"]
+
+    def test_all_combines_staged_and_unstaged(self, worked_repo: GitRepo) -> None:
+        assert _paths(worked_repo, DiffSource(DiffMode.ALL)) == ["committed.txt", "staged.txt"]
+
+    def test_all_works_before_the_first_commit(self, repo: GitRepo) -> None:
+        assert not has_commits(repo.root)
+        repo.write("first.txt", "hello\n")
+        repo.stage()
+        repo.write("first.txt", "hello\nworld\n")
+        (file,) = parse_diff(read_diff(repo.root, DiffSource(DiffMode.ALL)))
+        assert [line.content for line in file.added_lines] == ["hello", "world"]
+
+    def test_staged_works_before_the_first_commit(self, repo: GitRepo) -> None:
+        repo.write("first.txt", "hello\n")
+        repo.stage()
+        assert _paths(repo, DiffSource()) == ["first.txt"]
+
+    def test_branch_compares_with_the_merge_base(self, worked_repo: GitRepo) -> None:
+        repo = worked_repo
+        repo.git("stash", "-u", "-q")
+        repo.git("checkout", "-q", "-b", "feature")
+        repo.write("feature.txt", "feature\n")
+        repo.commit("feature work")
+        repo.git("checkout", "-q", "main")
+        repo.write("main-only.txt", "main\n")
+        repo.commit("main moves on")
+        repo.git("checkout", "-q", "feature")
+        assert _paths(repo, DiffSource(DiffMode.BRANCH, "main")) == ["feature.txt"]
+
+    def test_branch_ignores_uncommitted_changes(self, worked_repo: GitRepo) -> None:
+        worked_repo.git("checkout", "-q", "-b", "feature")
+        assert _paths(worked_repo, DiffSource(DiffMode.BRANCH, "main")) == []
+
+    def test_unknown_base_is_reported_with_its_name(self, worked_repo: GitRepo) -> None:
+        with pytest.raises(GitError, match="cannot compare against 'no-such-branch'"):
+            read_diff(worked_repo.root, DiffSource(DiffMode.BRANCH, "no-such-branch"))
+
+    def test_branch_mode_needs_a_base(self, worked_repo: GitRepo) -> None:
+        with pytest.raises(GitError, match="needs a base ref"):
+            read_diff(worked_repo.root, DiffSource(DiffMode.BRANCH))
+
+    def test_renames_are_detected_even_when_disabled_in_config(self, repo: GitRepo) -> None:
+        repo.write("old.txt", "".join(f"line {number}\n" for number in range(20)))
+        repo.commit()
+        repo.git("config", "diff.renames", "false")
+        repo.git("mv", "old.txt", "new.txt")
+        (file,) = parse_diff(read_diff(repo.root, DiffSource()))
+        assert (file.old_path, file.new_path) == ("old.txt", "new.txt")
+
+    def test_user_diff_settings_do_not_change_the_output(self, repo: GitRepo) -> None:
+        repo.write("a.txt", "one\n")
+        repo.commit()
+        repo.write("a.txt", "two\n")
+        repo.stage()
+        plain = read_diff(repo.root, DiffSource())
+        repo.git("config", "diff.noprefix", "true")
+        repo.git("config", "diff.mnemonicPrefix", "true")
+        repo.git("config", "color.diff", "always")
+        repo.git("config", "diff.external", "false")
+        assert read_diff(repo.root, DiffSource()) == plain
+
+
+@pytest.mark.parametrize(
+    ("source", "description"),
+    [
+        (DiffSource(), "staged changes"),
+        (DiffSource(DiffMode.UNSTAGED), "unstaged changes"),
+        (DiffSource(DiffMode.ALL), "staged and unstaged changes"),
+        (DiffSource(DiffMode.BRANCH, "origin/main"), "changes since origin/main"),
+    ],
+)
+def test_source_description(source: DiffSource, description: str) -> None:
+    assert source.description == description
