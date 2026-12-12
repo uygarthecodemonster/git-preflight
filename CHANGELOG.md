@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Rule IDs, exit codes, config keys and the JSON `schema_version` are the public interface. A change that breaks one of them is a major version.
+
+## [Unreleased]
+
+## [0.1.0] - Unreleased
+
+First version.
+
+### Added
+
+- `preflight check`, the default command: checks staged changes, or `--unstaged`, `--all`, or `--branch BASE`.
+- A state-machine parser for unified diffs that handles renames, binary files, mode changes, quoted and non-ASCII paths, CRLF content and files without a trailing newline.
+- Rules, all limited to the lines a change adds:
+  - PF001 known credential formats, PF002 hardcoded credential assignments, PF003 high-entropy strings.
+  - PF004 debugger statements, PF005 debug output.
+  - PF006 TODO-style comments.
+  - PF007 large files, PF008 unexpected binary files.
+  - PF009 merge conflict markers.
+  - PF010 new source files without a matching test change.
+- False-positive handling for lockfiles, integrity hashes, placeholders, template references and test fixtures.
+- Inline suppression with `# preflight: ignore[PF001]`.
+- Configuration through `.preflight.toml` or `[tool.preflight]` in `pyproject.toml`: ignore globs, disabled rules, severity overrides and the file size limit. Invalid configuration is an error.
+- Output as a terminal report grouped by file, JSON, or SARIF 2.1.0 for GitHub Code Scanning; `--output` writes a file.
+- `--strict` to make warnings block and `--quiet` to show only blocking findings.
+- Exit codes: `0` passed, `1` blocking findings, `2` could not run.
+- `preflight pr-summary`: a Markdown pull request description with a summary, files by category, a risk checklist and a test plan.
+- `preflight init`: writes a documented `.preflight.toml`; `--install-hook` installs a pre-commit hook and never replaces an existing one without `--force`.
+- A hook definition for the pre-commit framework.
