@@ -10,6 +10,7 @@ from preflight.findings import Finding
 from preflight.globs import GlobSet
 from preflight.models import DiffFile
 from preflight.rules import Rule, RuleContext, all_rules
+from preflight.suppress import is_suppressed
 
 
 def run_rules(
@@ -40,8 +41,11 @@ def run_rules(
         # rules that relate files to each other still see the whole change.
         if ignored.matches(file.path):
             continue
+        added = {line.new_lineno: line.content for line in file.added_lines}
         for rule in enabled:
             for finding in rule.check_file(file, context):
+                if is_suppressed(added.get(finding.line, ""), rule.id):
+                    continue
                 severity = config.severity_for(rule.id, finding.severity)
                 findings.append(replace(finding, severity=severity))
     return sorted(findings, key=lambda finding: finding.sort_key)

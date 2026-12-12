@@ -129,3 +129,20 @@ class TestIgnoredPaths:
         (finding,) = run_rules(files, config, rules=[ContextProbe()])
         assert finding.path == "a.txt"
         assert finding.message.startswith("2 files")
+
+
+class TestInlineSuppression:
+    def test_listed_rule_is_silenced_on_that_line_only(self) -> None:
+        lines = ["alpha beta  # preflight: ignore[PF901]", "alpha"]
+        findings = run_rules([added_file("a.txt", lines)], rules=RULES)
+        assert _summary(findings) == [("a.txt", 1, "PF902"), ("a.txt", 2, "PF901")]
+
+    def test_bare_directive_silences_every_rule(self) -> None:
+        findings = run_rules(
+            [added_file("a.txt", ["alpha beta  # preflight: ignore"])], rules=RULES
+        )
+        assert findings == []
+
+    def test_file_level_findings_cannot_be_suppressed_inline(self) -> None:
+        file = added_file("a.txt", ["x  # preflight: ignore"])
+        assert len(run_rules([file], rules=[ContextProbe()])) == 1
