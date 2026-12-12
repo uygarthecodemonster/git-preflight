@@ -193,3 +193,12 @@ def _ref_exists(root: Path, ref: str) -> bool:
     except GitError:
         return False
     return True
+
+
+def commit_subjects(root: Path, base: str) -> list[str]:
+    """Subjects of the commits on HEAD that are not on ``base``, oldest first."""
+    try:
+        output = run_git(["log", "--reverse", "--no-merges", "--format=%s", f"{base}..HEAD"], root)
+    except GitError as error:
+        raise GitError(f"cannot list commits since {base!r}: {error}") from error
+    return [line for line in output.splitlines() if line]

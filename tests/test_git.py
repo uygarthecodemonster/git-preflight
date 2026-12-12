@@ -10,6 +10,7 @@ from preflight.git import (
     DiffMode,
     DiffSource,
     GitError,
+    commit_subjects,
     default_base,
     file_sizes,
     has_commits,
@@ -238,3 +239,34 @@ class TestDefaultBase:
         repo.git("checkout", "-q", "-b", "trunk")
         repo.commit("initial")
         assert default_base(repo.root) is None
+
+
+class TestCommitSubjects:
+    def test_commits_since_the_base_oldest_first(self, repo: GitRepo) -> None:
+        repo.commit("initial")
+        repo.git("checkout", "-q", "-b", "feature")
+        repo.commit("feat: first step")
+        repo.commit("fix: second step with ünïcode")
+        assert commit_subjects(repo.root, "main") == [
+            "feat: first step",
+            "fix: second step with ünïcode",
+        ]
+
+    def test_merge_commits_are_left_out(self, repo: GitRepo) -> None:
+        repo.commit("initial")
+        repo.git("checkout", "-q", "-b", "feature")
+        repo.commit("feat: on feature")
+        repo.git("checkout", "-q", "main")
+        repo.commit("chore: on main")
+        repo.git("checkout", "-q", "feature")
+        repo.git("merge", "-q", "--no-ff", "-m", "Merge main into feature", "main")
+        assert commit_subjects(repo.root, "main") == ["feat: on feature"]
+
+    def test_no_new_commits(self, repo: GitRepo) -> None:
+        repo.commit("initial")
+        assert commit_subjects(repo.root, "main") == []
+
+    def test_unknown_base(self, repo: GitRepo) -> None:
+        repo.commit("initial")
+        with pytest.raises(GitError, match="cannot list commits since 'nope'"):
+            commit_subjects(repo.root, "nope")
