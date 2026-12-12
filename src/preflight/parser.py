@@ -22,6 +22,9 @@ _DELETED_FILE = "deleted file mode "
 _RENAME_FROM = "rename from "
 _RENAME_TO = "rename to "
 _COPY_TO = "copy to "
+_OLD_MODE = "old mode "
+_NEW_MODE = "new mode "
+_INDEX = "index "
 _BINARY_SUMMARY = "Binary files "
 _BINARY_PATCH = "GIT binary patch"
 _DEV_NULL = "/dev/null"
@@ -97,6 +100,8 @@ class _FileBuilder:
     is_deleted: bool = False
     is_renamed: bool = False
     is_binary: bool = False
+    old_mode: str | None = None
+    new_mode: str | None = None
     hunks: list[DiffHunk] = field(default_factory=list)
 
     @property
@@ -117,6 +122,8 @@ class _FileBuilder:
             status=status,
             is_binary=self.is_binary,
             hunks=tuple(self.hunks),
+            old_mode=self.old_mode,
+            new_mode=self.new_mode,
         )
 
 
@@ -166,8 +173,16 @@ class _Parser:
             self._set_new_path(_strip_prefix(line[len(_NEW_PATH) :]))
         elif line.startswith(_NEW_FILE):
             self._file.is_new = True
+            self._file.new_mode = line[len(_NEW_FILE) :]
         elif line.startswith(_DELETED_FILE):
             self._file.is_deleted = True
+            self._file.old_mode = line[len(_DELETED_FILE) :]
+        elif line.startswith(_OLD_MODE):
+            self._file.old_mode = line[len(_OLD_MODE) :]
+        elif line.startswith(_NEW_MODE):
+            self._file.new_mode = line[len(_NEW_MODE) :]
+        elif line.startswith(_INDEX):
+            self._set_unchanged_mode(line)
         elif line.startswith(_RENAME_FROM):
             self._file.is_renamed = True
             self._file.old_path = line[len(_RENAME_FROM) :]
@@ -185,6 +200,16 @@ class _Parser:
             # so none of it can be mistaken for a header.
             self._file.is_binary = True
             self._state = _State.BINARY_PATCH
+
+    def _set_unchanged_mode(self, line: str) -> None:
+        """Read the mode from ``index <old>..<new> <mode>``.
+
+        git prints the mode there only when it is the same on both sides.
+        """
+        assert self._file is not None
+        _, _, mode = line[len(_INDEX) :].partition(" ")
+        if mode:
+            self._file.old_mode = self._file.new_mode = mode
 
     def _set_old_path(self, path: str | None) -> None:
         """Record the ``---`` path; ``/dev/null`` there means a new file."""

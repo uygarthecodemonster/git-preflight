@@ -419,3 +419,52 @@ class TestBinaryFiles:
         tricky = BINARY_PATCH.replace("Tc${NkU|;|M00aO5", "--- a/not-a-header")
         (file,) = parse_diff(tricky)
         assert file.path == "data/blob.bin"
+
+
+MODE_ONLY = """\
+diff --git a/scripts/deploy.sh b/scripts/deploy.sh
+old mode 100644
+new mode 100755
+"""
+
+MODE_WITH_EDIT = """\
+diff --git a/scripts/deploy.sh b/scripts/deploy.sh
+old mode 100644
+new mode 100755
+index 5e1c309..a0423d6
+--- a/scripts/deploy.sh
++++ b/scripts/deploy.sh
+@@ -1 +1,2 @@
+ #!/bin/sh
++set -eu
+"""
+
+
+class TestModeChanges:
+    def test_mode_only_change_is_a_modified_file_without_hunks(self) -> None:
+        (file,) = parse_diff(MODE_ONLY)
+        assert file.status is FileStatus.MODIFIED
+        assert file.path == "scripts/deploy.sh"
+        assert (file.old_mode, file.new_mode) == ("100644", "100755")
+        assert file.hunks == ()
+
+    def test_mode_change_with_edit_keeps_both(self) -> None:
+        (file,) = parse_diff(MODE_WITH_EDIT)
+        assert (file.old_mode, file.new_mode) == ("100644", "100755")
+        assert [line.content for line in file.added_lines] == ["set -eu"]
+
+    def test_unchanged_mode_comes_from_the_index_line(self) -> None:
+        (file,) = parse_diff(MODIFIED)
+        assert (file.old_mode, file.new_mode) == ("100644", "100644")
+
+    def test_added_file_has_only_a_new_mode(self) -> None:
+        (file,) = parse_diff(ADDED)
+        assert (file.old_mode, file.new_mode) == (None, "100644")
+
+    def test_deleted_file_has_only_an_old_mode(self) -> None:
+        (file,) = parse_diff(DELETED)
+        assert (file.old_mode, file.new_mode) == ("100644", None)
+
+    def test_mode_is_unknown_without_any_mode_line(self) -> None:
+        (file,) = parse_diff(PURE_RENAME)
+        assert (file.old_mode, file.new_mode) == (None, None)
