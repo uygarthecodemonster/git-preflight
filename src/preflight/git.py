@@ -62,6 +62,16 @@ def repo_root(cwd: Path) -> Path:
     return Path(output.strip())
 
 
+def hooks_dir(root: Path) -> Path:
+    """Return the directory git runs hooks from in the repository at ``root``.
+
+    Asking git instead of assuming ``.git/hooks`` keeps this correct for
+    linked worktrees and for repositories that set ``core.hooksPath``.
+    """
+    output = run_git(["rev-parse", "--git-path", "hooks"], root)
+    return root / output.strip()
+
+
 class DiffMode(StrEnum):
     """Which two states of the repository are compared."""
 

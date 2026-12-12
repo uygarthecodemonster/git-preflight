@@ -14,6 +14,7 @@ from preflight.git import (
     default_base,
     file_sizes,
     has_commits,
+    hooks_dir,
     read_diff,
     repo_root,
     run_git,
@@ -70,6 +71,28 @@ class TestRepoRoot:
     def test_outside_a_repository(self, tmp_path: Path, isolated_git_env: None) -> None:
         with pytest.raises(GitError, match="not inside a git repository"):
             repo_root(tmp_path)
+
+
+class TestHooksDir:
+    def test_default_location(self, repo: GitRepo) -> None:
+        assert hooks_dir(repo.root).resolve() == (repo.root / ".git" / "hooks").resolve()
+
+    def test_relative_hooks_path_setting(self, repo: GitRepo) -> None:
+        repo.git("config", "core.hooksPath", ".githooks")
+        assert hooks_dir(repo.root).resolve() == (repo.root / ".githooks").resolve()
+
+    def test_absolute_hooks_path_setting(self, repo: GitRepo, tmp_path: Path) -> None:
+        shared = tmp_path / "shared-hooks"
+        repo.git("config", "core.hooksPath", shared.as_posix())
+        assert hooks_dir(repo.root).resolve() == shared.resolve()
+
+    def test_linked_worktree_uses_the_hooks_of_the_main_repository(
+        self, repo: GitRepo, tmp_path: Path
+    ) -> None:
+        repo.commit("initial")
+        linked = tmp_path / "linked"
+        repo.git("worktree", "add", "-q", str(linked))
+        assert hooks_dir(linked).resolve() == (repo.root / ".git" / "hooks").resolve()
 
 
 def _paths(repo: GitRepo, source: DiffSource) -> list[str]:
