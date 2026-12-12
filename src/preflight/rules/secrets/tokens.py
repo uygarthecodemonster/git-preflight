@@ -88,6 +88,13 @@ TOKEN_PATTERNS: tuple[TokenPattern, ...] = (
         r"\b(?P<secret>sk-ant-[a-z]+\d{2}-[A-Za-z0-9_-]{80,})(?![A-Za-z0-9_-])",
     ),
     _pattern("Hugging Face token", r"\b(?P<secret>hf_[A-Za-z]{34})\b"),
+    # Header and payload are base64url JSON objects, so both start with
+    # "eyJ" (the encoding of '{"').
+    _pattern(
+        "JSON Web Token",
+        r"\b(?P<secret>eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,})"
+        r"(?![A-Za-z0-9_-])",
+    ),
     # PEM and OpenSSH private keys, and armoured PGP private key blocks. The
     # key material is on the following lines, so the header is enough.
     _pattern(

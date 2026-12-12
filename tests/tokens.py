@@ -8,7 +8,9 @@ prefix and a deterministic pseudo-random body.
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import string
 
 ALNUM = string.ascii_letters + string.digits
@@ -100,3 +102,13 @@ def anthropic_key(seed: str = "0") -> str:
 
 def hugging_face_token(seed: str = "0") -> str:
     return "hf_" + pseudo_random(34, string.ascii_letters, seed)
+
+
+def _base64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def json_web_token(seed: str = "0") -> str:
+    header = _base64url(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+    payload = _base64url(json.dumps({"sub": f"user-{seed}", "admin": True}).encode())
+    return f"{header}.{payload}." + pseudo_random(43, ALNUM + "-_", seed)

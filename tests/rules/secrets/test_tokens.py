@@ -239,3 +239,18 @@ class TestAiProviderKeys:
     )
     def test_lookalikes_are_not_keys(self, line: str) -> None:
         assert _messages("train.py", line) == []
+
+
+class TestJsonWebTokens:
+    def test_token_in_a_header(self) -> None:
+        line = f'headers = {{"Authorization": "Bearer {tokens.json_web_token()}"}}'
+        (finding,) = _run(added_file("client.py", [line]))
+        assert finding.message == "JSON Web Token detected"
+        assert finding.snippet == 'headers = {"Authorization": "Bearer eyJh****"}'
+
+    def test_two_segments_are_not_a_token(self) -> None:
+        header, payload, _ = tokens.json_web_token().split(".")
+        assert _messages("client.py", f'part = "{header}.{payload}"') == []
+
+    def test_plain_base64_json_is_not_a_token(self) -> None:
+        assert _messages("client.py", 'blob = "eyJhbGciOiJIUzI1NiJ9"') == []
