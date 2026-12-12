@@ -652,3 +652,34 @@ class TestLineEndings:
 
     def test_missing_final_newline_in_the_diff_itself(self) -> None:
         assert parse_diff(MODIFIED.rstrip("\n")) == parse_diff(MODIFIED)
+
+
+COMBINED = """\
+diff --cc src/app.py
+index 1111111,2222222..0000000
+--- a/src/app.py
++++ b/src/app.py
+@@@ -1,3 -1,3 +1,7 @@@
+  import os
+++<<<<<<< HEAD
+ +import sys
+++=======
++ import json
+++>>>>>>> feature
+"""
+
+
+class TestCombinedDiffs:
+    def test_combined_diff_is_skipped(self) -> None:
+        assert parse_diff(COMBINED) == []
+
+    def test_files_around_a_combined_diff_are_kept(self) -> None:
+        files = parse_diff(MODIFIED + COMBINED + ADDED)
+        assert [file.path for file in files] == ["src/app.py", "src/new_module.py"]
+        assert len(files[0].hunks[0].lines) == 4
+
+    def test_combined_diff_after_a_truncated_hunk(self) -> None:
+        truncated = MODIFIED.rsplit("\n", 2)[0] + "\n"
+        (file,) = parse_diff(truncated + COMBINED)
+        assert file.path == "src/app.py"
+        assert len(file.hunks[0].lines) == 3

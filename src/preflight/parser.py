@@ -13,6 +13,7 @@ from enum import Enum, auto
 from preflight.models import DiffFile, DiffHunk, DiffLine, FileStatus, LineType
 
 _FILE_START = "diff --git "
+_COMBINED_START = ("diff --cc ", "diff --combined ")
 _OLD_PATH = "--- "
 _NEW_PATH = "+++ "
 _HUNK_START = "@@ -"
@@ -158,6 +159,11 @@ class _Parser:
             return
         if line.startswith(_FILE_START):
             self._start_file(line)
+        elif line.startswith(_COMBINED_START):
+            # A combined diff describes an unresolved merge against several
+            # parents. It has no single "added" side, so it is skipped.
+            self._close_file()
+            self._state = _State.PREAMBLE
         elif self._state is _State.FILE_HEADER:
             self._feed_file_header(line)
 
