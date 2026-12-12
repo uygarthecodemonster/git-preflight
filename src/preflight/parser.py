@@ -27,6 +27,19 @@ _NEW_MODE = "new mode "
 _INDEX = "index "
 _BINARY_SUMMARY = "Binary files "
 _NO_NEWLINE_MARKER = "\\"
+_QUOTE = '"'
+# C-style escapes git uses inside quoted paths, besides three-digit octal.
+_SIMPLE_ESCAPES = {
+    "a": 0x07,
+    "b": 0x08,
+    "f": 0x0C,
+    "n": 0x0A,
+    "r": 0x0D,
+    "t": 0x09,
+    "v": 0x0B,
+    '"': 0x22,
+    "\\": 0x5C,
+}
 _BINARY_PATCH = "GIT binary patch"
 _DEV_NULL = "/dev/null"
 # git's default prefixes plus the ones used by diff.mnemonicPrefix.
@@ -174,9 +187,9 @@ class _Parser:
             # starting with "--- " is removed content, not a header.
             return
         elif line.startswith(_OLD_PATH):
-            self._set_old_path(_strip_prefix(line[len(_OLD_PATH) :]))
+            self._set_old_path(_parse_patch_path(line[len(_OLD_PATH) :]))
         elif line.startswith(_NEW_PATH):
-            self._set_new_path(_strip_prefix(line[len(_NEW_PATH) :]))
+            self._set_new_path(_parse_patch_path(line[len(_NEW_PATH) :]))
         elif line.startswith(_NEW_FILE):
             self._file.is_new = True
             self._file.new_mode = line[len(_NEW_FILE) :]
@@ -191,14 +204,14 @@ class _Parser:
             self._set_unchanged_mode(line)
         elif line.startswith(_RENAME_FROM):
             self._file.is_renamed = True
-            self._file.old_path = line[len(_RENAME_FROM) :]
+            self._file.old_path = _unquote(line[len(_RENAME_FROM) :])
         elif line.startswith(_RENAME_TO):
             self._file.is_renamed = True
-            self._file.new_path = line[len(_RENAME_TO) :]
+            self._file.new_path = _unquote(line[len(_RENAME_TO) :])
         elif line.startswith(_COPY_TO):
             # A copy leaves its source untouched, so the target is a new file.
             self._file.is_new = True
-            self._file.new_path = line[len(_COPY_TO) :]
+            self._file.new_path = _unquote(line[len(_COPY_TO) :])
         elif line.startswith(_BINARY_SUMMARY) and line.endswith(" differ"):
             self._file.is_binary = True
         elif line == _BINARY_PATCH:
@@ -302,6 +315,64 @@ def _strip_prefix(path: str) -> str | None:
     return path
 
 
+def _unquote(text: str) -> str:
+    """Decode a path that git wrapped in double quotes; pass others through.
+
+    git quotes a path when it holds a quote, a backslash, a control character
+    or (with the default ``core.quotePath``) a non-ASCII byte. Non-ASCII bytes
+    are written as octal escapes of the UTF-8 encoding, so the escapes are
+    collected as bytes and decoded together.
+    """
+    if len(text) < 2 or not (text.startswith(_QUOTE) and text.endswith(_QUOTE)):
+        return text
+    body = text[1:-1]
+    raw = bytearray()
+    index = 0
+    while index < len(body):
+        char = body[index]
+        index += 1
+        if char != "\\" or index == len(body):
+            raw += char.encode("utf-8")
+            continue
+        escape = body[index]
+        if escape in _SIMPLE_ESCAPES:
+            raw.append(_SIMPLE_ESCAPES[escape])
+            index += 1
+        elif _is_octal(body[index : index + 3]):
+            raw.append(int(body[index : index + 3], 8) & 0xFF)
+            index += 3
+        else:
+            raw += b"\\"
+    return raw.decode("utf-8", errors="replace")
+
+
+def _is_octal(text: str) -> bool:
+    return len(text) == 3 and all(char in "01234567" for char in text)
+
+
+def _parse_patch_path(raw: str) -> str | None:
+    """Parse the path of a ``---`` or ``+++`` line."""
+    if not raw.startswith(_QUOTE):
+        # git appends a tab to an unquoted path that contains spaces, and
+        # plain ``diff -u`` appends a tab and a timestamp. A real tab in the
+        # path would have forced quoting, so the first tab ends the path.
+        raw = raw.partition("\t")[0]
+    return _strip_prefix(_unquote(raw))
+
+
+def _end_of_quoted(text: str) -> int:
+    """Return the index just past the closing quote of a leading quoted token."""
+    index = 1
+    while index < len(text):
+        if text[index] == "\\":
+            index += 2
+        elif text[index] == _QUOTE:
+            return index + 1
+        else:
+            index += 1
+    return len(text)
+
+
 def _split_git_header(rest: str) -> tuple[str | None, str | None]:
     """Split the ``a/<old> b/<new>`` part of a ``diff --git`` line.
 
@@ -310,7 +381,19 @@ def _split_git_header(rest: str) -> tuple[str | None, str | None]:
     the separator is the space exactly in the middle. Otherwise the paths
     differ (a rename), and later ``rename from``/``rename to`` or ``---``/
     ``+++`` lines carry the authoritative values.
+
+    Either side may be quoted independently. A quoted side has an explicit
+    end, and an unquoted side cannot contain a quote, so the first quote
+    always marks a token boundary.
     """
+    if rest.startswith(_QUOTE):
+        end = _end_of_quoted(rest)
+        old = _strip_prefix(_unquote(rest[:end]))
+        new_raw = rest[end + 1 :]
+        return old, _strip_prefix(_unquote(new_raw)) if new_raw else old
+    if rest.endswith(_QUOTE):
+        start = rest.index(_QUOTE)
+        return _strip_prefix(rest[: start - 1]), _strip_prefix(_unquote(rest[start:]))
     middle = len(rest) // 2
     if len(rest) % 2 == 1 and rest[middle] == " ":
         old, new = _strip_prefix(rest[:middle]), _strip_prefix(rest[middle + 1 :])

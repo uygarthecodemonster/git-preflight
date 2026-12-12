@@ -525,3 +525,83 @@ class TestNoNewlineAtEndOfFile:
         first, second = file.hunks
         assert first.lines[-1].no_newline_at_eof
         assert not any(line.no_newline_at_eof for line in second.lines)
+
+
+QUOTED_NON_ASCII = """\
+diff --git "a/docs/caf\\303\\251 men\\303\\274.md" "b/docs/caf\\303\\251 men\\303\\274.md"
+index 1111111..2222222 100644
+--- "a/docs/caf\\303\\251 men\\303\\274.md"
++++ "b/docs/caf\\303\\251 men\\303\\274.md"
+@@ -1 +1,2 @@
+ # Menu
++Espresso
+"""
+
+SPACES_UNQUOTED = """\
+diff --git a/my docs/read me.txt b/my docs/read me.txt
+index 1111111..2222222 100644
+--- a/my docs/read me.txt\t
++++ b/my docs/read me.txt\t
+@@ -1 +1,2 @@
+ hello
++world
+"""
+
+
+class TestQuotedPaths:
+    def test_octal_escapes_decode_as_utf8(self) -> None:
+        (file,) = parse_diff(QUOTED_NON_ASCII)
+        assert file.old_path == "docs/café menü.md"
+        assert file.new_path == "docs/café menü.md"
+        assert [line.content for line in file.added_lines] == ["Espresso"]
+
+    def test_quoted_git_header_is_enough_without_a_patch(self) -> None:
+        header = QUOTED_NON_ASCII.splitlines()[0] + "\nold mode 100644\nnew mode 100755\n"
+        (file,) = parse_diff(header)
+        assert file.path == "docs/café menü.md"
+
+    def test_unquoted_path_with_spaces_drops_the_trailing_tab(self) -> None:
+        (file,) = parse_diff(SPACES_UNQUOTED)
+        assert file.old_path == "my docs/read me.txt"
+        assert file.new_path == "my docs/read me.txt"
+
+    def test_timestamp_after_the_path_is_dropped(self) -> None:
+        diff = SPACES_UNQUOTED.replace("txt\t\n", "txt\t2026-01-01 10:00:00 +0000\n")
+        (file,) = parse_diff(diff)
+        assert file.new_path == "my docs/read me.txt"
+
+    def test_escaped_quote_backslash_and_tab(self) -> None:
+        diff = 'diff --git "a/we\\\\ird \\"name\\"\\t.txt" "b/we\\\\ird \\"name\\"\\t.txt"\n'
+        (file,) = parse_diff(diff)
+        assert file.path == 'we\\ird "name"\t.txt'
+
+    def test_quoted_rename_lines(self) -> None:
+        diff = (
+            'diff --git "a/\\346\\227\\247.txt" "b/\\346\\226\\260.txt"\n'
+            "similarity index 100%\n"
+            'rename from "\\346\\227\\247.txt"\n'
+            'rename to "\\346\\226\\260.txt"\n'
+        )
+        (file,) = parse_diff(diff)
+        assert file.status is FileStatus.RENAMED
+        assert (file.old_path, file.new_path) == ("旧.txt", "新.txt")
+
+    def test_only_the_new_side_quoted(self) -> None:
+        (file,) = parse_diff('diff --git a/plain name.txt "b/caf\\303\\251.txt"\n')
+        assert (file.old_path, file.new_path) == ("plain name.txt", "café.txt")
+
+    def test_only_the_old_side_quoted(self) -> None:
+        (file,) = parse_diff('diff --git "a/caf\\303\\251.txt" b/plain name.txt\n')
+        assert (file.old_path, file.new_path) == ("café.txt", "plain name.txt")
+
+    def test_unknown_escape_is_kept_literally(self) -> None:
+        (file,) = parse_diff('diff --git "a/odd\\q.txt" "b/odd\\q.txt"\n')
+        assert file.path == "odd\\q.txt"
+
+    def test_invalid_utf8_is_replaced_instead_of_failing(self) -> None:
+        (file,) = parse_diff('diff --git "a/bad\\377.txt" "b/bad\\377.txt"\n')
+        assert file.path == "bad\ufffd.txt"
+
+    def test_unterminated_quote_does_not_fail(self) -> None:
+        (file,) = parse_diff('diff --git "a/broken\n')
+        assert file.path == '"a/broken'
