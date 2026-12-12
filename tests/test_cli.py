@@ -176,6 +176,23 @@ class TestJsonFormat:
         assert invoke("check", "--format", "xml")[0] == EXIT_ERROR
 
 
+class TestSarifFormat:
+    def test_report_is_sarif_and_keeps_the_exit_code(self, in_repo: GitRepo) -> None:
+        stage_secret(in_repo)
+        code, output = invoke("check", "--format", "sarif")
+        document = json.loads(output)
+        assert code == EXIT_FINDINGS
+        assert document["version"] == "2.1.0"
+        results = document["runs"][0]["results"]
+        assert [result["ruleId"] for result in results] == ["PF010", "PF001"]
+        assert tokens.aws_access_key_id() not in output
+
+    def test_clean_repository_has_an_empty_results_array(self, in_repo: GitRepo) -> None:
+        code, output = invoke("check", "--format", "sarif")
+        assert code == EXIT_OK
+        assert json.loads(output)["runs"][0]["results"] == []
+
+
 class TestErrors:
     def test_outside_a_repository(
         self, tmp_path: Path, isolated_git_env: None, monkeypatch: pytest.MonkeyPatch

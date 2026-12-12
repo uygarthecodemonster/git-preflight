@@ -25,6 +25,7 @@ from preflight.config import ConfigError
 from preflight.git import DiffMode, DiffSource, GitError
 from preflight.parser import DiffParseError
 from preflight.report.json_report import render_json
+from preflight.report.sarif import render_sarif
 from preflight.report.terminal import render_terminal
 from preflight.runner import run_check
 
@@ -40,6 +41,7 @@ class OutputFormat(StrEnum):
 
     TERMINAL = "terminal"
     JSON = "json"
+    SARIF = "sarif"
 
 
 _ROOT_OPTIONS = frozenset({"--help", "--version"})
@@ -159,6 +161,8 @@ def check(
     shown = result.only_errors() if quiet else result
     if output_format is OutputFormat.JSON:
         typer.echo(render_json(shown, strict=strict))
+    elif output_format is OutputFormat.SARIF:
+        typer.echo(render_sarif(shown))
     elif shown.findings or not quiet:
         render_terminal(shown, Console())
     raise typer.Exit(EXIT_FINDINGS if blocking else EXIT_OK)
