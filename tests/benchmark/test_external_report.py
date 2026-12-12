@@ -13,8 +13,10 @@ from benchmark.external_report import (
     CATEGORY_MINIMUM,
     category_table,
     file_table,
+    largest_repository,
     line_table,
     location_table,
+    remainder_table,
     render_external,
     split_table,
 )
@@ -82,6 +84,23 @@ def test_split_table_has_a_row_per_split_and_tool() -> None:
             assert int(cells[6]) == found[cells[0]]
 
 
+def test_largest_repository_is_the_one_with_most_labelled_credentials() -> None:
+    assert largest_repository(DATASET) == ("aaaa0001", 2)
+    tie = CredData(Path("unused"), (CLEAN,), 0, None, "x")
+    assert largest_repository(tie) == ("bbbb0002", 0)
+
+
+def test_remainder_table_leaves_the_largest_repository_out() -> None:
+    other = LabelledFile(
+        path="data/bbbb0002/src/c.go", repo="bbbb0002", size=1, secrets=(Span(4, 4, ("Key",)),)
+    )
+    tool = ToolRun("alpha", locations=ALPHA.locations | {Location.at(other.path, 4)})
+    run = ExternalRun(CredData(Path("unused"), (SOURCE, CLEAN, other), 0, None, "x"), (tool,), 1)
+    assert remainder_table(run).splitlines()[2:] == [
+        "| alpha | 50.0% | 100.0% | 100.0% | 66.7% | 1 | 0 | 1 | 0 | 1 |"
+    ]
+
+
 def test_location_table_separates_test_directories() -> None:
     in_tests = LabelledFile(
         path="data/aaaa0001/test/t.py", repo="aaaa0001", size=1, secrets=(Span(1, 1, ("Key",)),)
@@ -120,6 +139,8 @@ class TestDocument:
         assert "https://github.com/Samsung/CredData" in self.TEXT
         assert "2 labelled files: 1 with at least one line labelled as a credential" in self.TEXT
         assert "2 labelled credentials" in self.TEXT
+        assert "One repository alone holds 2 of them (100.0%)." in self.TEXT
+        assert "## Without the largest repository" in self.TEXT
         assert "2 files named in the labels were not on disk" in self.TEXT
 
     def test_every_tool_has_a_status(self) -> None:

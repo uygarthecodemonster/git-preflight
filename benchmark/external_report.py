@@ -6,9 +6,10 @@ and quotes no line from it.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 
-from benchmark.creddata import HELD_OUT, TUNING, LabelledFile
+from benchmark.creddata import HELD_OUT, TUNING, CredData, LabelledFile
 from benchmark.external import ExternalRun, ToolRun
 from benchmark.linescore import LineScore, recall_by_category, score_lines
 from benchmark.report import percent, table
@@ -35,8 +36,17 @@ def _count(number: int) -> str:
     return f"{number:,}"
 
 
+def largest_repository(dataset: CredData) -> tuple[str, int]:
+    """The source repository with the most labelled credentials, and how many."""
+    counts: Counter[str] = Counter()
+    for file in dataset.files:
+        counts[file.repo] += len(file.secrets)
+    return min(counts.items(), key=lambda item: (-item[1], item[0]))
+
+
 def _setup_section(run: ExternalRun) -> str:
     dataset = run.dataset
+    _, largest = largest_repository(dataset)
     secret_files = sum(file.is_secret for file in dataset.files)
     held_out = [file for file in dataset.files if file.split == HELD_OUT]
     rows = []
@@ -60,6 +70,8 @@ def _setup_section(run: ExternalRun) -> str:
         f"- {_count(dataset.secret_spans)} labelled credentials (distinct line ranges labelled "
         "`T`). Lines labelled `F` or `X` count as not a credential, as in CredData's own "
         "benchmark.",
+        f"- One repository alone holds {_count(largest)} of them "
+        f"({percent(largest / dataset.secret_spans if dataset.secret_spans else None)}).",
         f"- {_count(dataset.missing_files)} files named in the labels were not on disk and are "
         "left out.",
         f"- Every file is staged as a newly added file, in {_count(run.batches)} batches. "
@@ -141,6 +153,14 @@ def split_table(run: ExternalRun) -> str:
     return table(["Split", "Tool", *_LINE_COLUMNS], rows)
 
 
+def remainder_table(run: ExternalRun) -> str:
+    """Line scores without the repository that holds the most labelled credentials."""
+    repo, _ = largest_repository(run.dataset)
+    files = [file for file in run.dataset.files if file.repo != repo]
+    rows = [_line_row([tool.name], score_lines(files, tool.locations)) for tool in run.ran]
+    return table(["Tool", *_LINE_COLUMNS], rows)
+
+
 def location_table(run: ExternalRun) -> str:
     groups = (
         ("test directories", [file for file in run.dataset.files if file.in_tests]),
@@ -186,6 +206,11 @@ def render_external(run: ExternalRun) -> str:
             "true when it touches a labelled credential. Precision counts every other "
             "report as wrong, including reports on lines that nobody labelled; "
             '"precision on labelled lines" leaves those out.\n\n' + line_table(run),
+            "## Without the largest repository\n\n"
+            "The line scores again, leaving out the one repository that holds the most "
+            "labelled credentials. A tool that does well or badly on that single project "
+            "moves the overall figures more than on all the others together.\n\n"
+            + remainder_table(run),
             "## By split\n\n"
             "The same line scores for the two splits. Repositories are assigned by their "
             "ID. Detection may be developed against the tuning split only.\n\n" + split_table(run),
