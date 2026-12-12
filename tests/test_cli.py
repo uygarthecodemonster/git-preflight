@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -144,6 +145,35 @@ class TestQuiet:
     def test_strict_still_blocks_on_hidden_warnings(self, in_repo: GitRepo) -> None:
         stage_todo(in_repo)
         assert invoke("check", "--quiet", "--strict") == (EXIT_FINDINGS, "")
+
+
+class TestJsonFormat:
+    def test_report_is_valid_json_and_keeps_the_exit_code(self, in_repo: GitRepo) -> None:
+        stage_secret(in_repo)
+        code, output = invoke("check", "--format", "json")
+        document = json.loads(output)
+        assert code == EXIT_FINDINGS
+        assert document["summary"]["blocking"] is True
+        assert [finding["rule_id"] for finding in document["findings"]] == ["PF010", "PF001"]
+
+    def test_clean_repository_still_prints_a_document(self, in_repo: GitRepo) -> None:
+        code, output = invoke("check", "-f", "json")
+        assert code == EXIT_OK
+        assert json.loads(output)["findings"] == []
+
+    def test_quiet_keeps_only_blocking_findings(self, in_repo: GitRepo) -> None:
+        stage_secret(in_repo)
+        document = json.loads(invoke("check", "--format", "json", "--quiet")[1])
+        assert [finding["rule_id"] for finding in document["findings"]] == ["PF001"]
+
+    def test_strict_is_reflected_in_the_document(self, in_repo: GitRepo) -> None:
+        stage_todo(in_repo)
+        code, output = invoke("check", "--format", "json", "--strict")
+        assert code == EXIT_FINDINGS
+        assert json.loads(output)["summary"]["blocking"] is True
+
+    def test_unknown_format_is_a_usage_error(self, in_repo: GitRepo) -> None:
+        assert invoke("check", "--format", "xml")[0] == EXIT_ERROR
 
 
 class TestErrors:

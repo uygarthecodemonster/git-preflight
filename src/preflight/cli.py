@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import sys
 import traceback
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, NoReturn
 
@@ -23,6 +24,7 @@ from preflight import __version__
 from preflight.config import ConfigError
 from preflight.git import DiffMode, DiffSource, GitError
 from preflight.parser import DiffParseError
+from preflight.report.json_report import render_json
 from preflight.report.terminal import render_terminal
 from preflight.runner import run_check
 
@@ -31,6 +33,15 @@ EXIT_FINDINGS = 1
 EXIT_ERROR = 2
 DEBUG_VARIABLE = "PREFLIGHT_DEBUG"
 DEFAULT_COMMAND = "check"
+
+
+class OutputFormat(StrEnum):
+    """How the report is written."""
+
+    TERMINAL = "terminal"
+    JSON = "json"
+
+
 _ROOT_OPTIONS = frozenset({"--help", "--version"})
 
 
@@ -126,6 +137,9 @@ def check(
         typer.Option("--quiet", "-q", help="Show only blocking findings; print nothing if clean."),
     ] = False,
     strict: Annotated[bool, typer.Option("--strict", help="Treat warnings as blocking.")] = False,
+    output_format: Annotated[
+        OutputFormat, typer.Option("--format", "-f", help="Report format.")
+    ] = OutputFormat.TERMINAL,
     config: Annotated[
         Path | None,
         typer.Option("--config", "-c", metavar="FILE", help="Use this config file."),
@@ -143,7 +157,9 @@ def check(
         fail(error)
     blocking = result.is_blocking(strict=strict)
     shown = result.only_errors() if quiet else result
-    if shown.findings or not quiet:
+    if output_format is OutputFormat.JSON:
+        typer.echo(render_json(shown, strict=strict))
+    elif shown.findings or not quiet:
         render_terminal(shown, Console())
     raise typer.Exit(EXIT_FINDINGS if blocking else EXIT_OK)
 
