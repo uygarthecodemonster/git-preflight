@@ -30,3 +30,4 @@ First version.
 - `preflight pr-summary`: a Markdown pull request description with a summary, files by category, a risk checklist and a test plan.
 - `preflight init`: writes a documented `.preflight.toml`; `--install-hook` installs a pre-commit hook and never replaces an existing one without `--force`.
 - A hook definition for the pre-commit framework.
+- A reproducible benchmark of secret detection (`python -m benchmark`): 107 labelled diffs, scored for git-preflight and, when installed, gitleaks and detect-secrets.

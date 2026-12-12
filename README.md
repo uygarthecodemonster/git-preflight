@@ -1,6 +1,6 @@
 # git-preflight
 
-git-preflight is a diff-aware pre-commit and pre-PR checker: it judges only the lines your change adds, which keeps false positives low, and it helps you ship by drafting the pull request description and flagging new code that has no matching test change.
+git-preflight is a diff-aware pre-commit and pre-PR checker: it judges only the lines your change adds, which keeps false positives low (measured in a [reproducible benchmark](#benchmark)), and it helps you ship by drafting the pull request description and flagging new code that has no matching test change.
 
 ```console
 $ git add -A
@@ -166,6 +166,35 @@ PF005 = "error"
 | `[severity]` | table of rule ID = level | empty | Report a rule as `error`, `warning` or `info`. `info` never blocks. |
 
 An unknown setting, an unknown rule ID or a wrong type is an error with exit code 2, not a silently ignored typo.
+
+## Benchmark
+
+`benchmark/` contains 107 labelled diffs. 47 add a credential: provider tokens, private keys, passwords in URLs and generated values under names like `password`. 60 only look as if they do: placeholders, lockfile hashes, base64 blobs, public keys, UUIDs and other identifiers, test fixtures. Each scanner checks the same staged changes with its default rules.
+
+| Tool | Precision | Recall | F1 | False positive rate | TP | FP | FN | TN |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| git-preflight (blocking findings) | 100.0% | 87.2% | 93.2% | 0.0% | 41 | 0 | 6 | 60 |
+| git-preflight (all findings) | 93.3% | 89.4% | 91.3% | 5.0% | 42 | 3 | 5 | 57 |
+| detect-secrets 1.5.0 | 71.2% | 78.7% | 74.7% | 25.0% | 37 | 15 | 10 | 45 |
+
+"Blocking findings" are the errors that stop a commit. "All findings" adds the entropy warnings.
+
+What the numbers say, including the parts that are not flattering:
+
+- preflight blocked 41 of the 47 secrets and none of the 60 benign cases.
+- It **missed six secrets**: a password in a PHP `define()` call, a password inside a .NET connection string, a bearer token in a `curl` header, `curl -u user:password`, a `Basic` authorization header, and a random key under a name that says nothing. The last one is reported as a warning; the other five are not reported at all.
+- Its warnings add three false alarms: a public JWKS, a Stripe publishable key and a reCAPTCHA site key.
+- detect-secrets found 37 secrets and flagged 15 benign cases. It does better on one case: it reports the unnamed random key that preflight only warns about.
+- **gitleaks is not in the table.** The runner supports it, but it was not installed on the machine that produced these results. With gitleaks on `PATH` the same command adds its row.
+
+Read the results with their limits in mind. The dataset was written by the author of the rules, it is small and synthetic, the provider-token cases use the formats the rules were written for, and every tool runs with defaults (detect-secrets is normally used with an audited baseline, which removes repeat false positives). No rule was changed after the first run. [DESIGN.md](DESIGN.md#the-benchmark) describes how the dataset was built and in what order, and [benchmark/RESULTS.md](benchmark/RESULTS.md) lists every miss and every false alarm for each tool.
+
+Reproduce it:
+
+```console
+pip install -e ".[dev,bench]"
+python -m benchmark
+```
 
 ## Continuous integration
 
