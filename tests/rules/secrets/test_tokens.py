@@ -72,3 +72,25 @@ class TestAwsAccessKeyId:
 
     def test_lower_case_is_not_a_key(self) -> None:
         assert _messages(".env", f"ID={tokens.aws_access_key_id().lower()}") == []
+
+
+class TestGitHubTokens:
+    @pytest.mark.parametrize("kind", ["p", "o", "u", "s", "r"])
+    def test_token_kinds(self, kind: str) -> None:
+        token = tokens.github_token(kind=kind)
+        assert _messages("ci.sh", f"export GH_TOKEN={token}") == ["GitHub token detected"]
+
+    def test_fine_grained_token(self) -> None:
+        line = f'TOKEN = "{tokens.github_fine_grained_token()}"'
+        assert _messages("deploy.py", line) == ["GitHub fine-grained token detected"]
+
+    def test_token_in_a_remote_url(self) -> None:
+        line = f"git clone https://x-access-token:{tokens.github_token()}@github.com/o/r.git"
+        (finding,) = _run(added_file("ci.sh", [line]))
+        assert finding.snippet == "git clone https://x-access-token:ghp_****@github.com/o/r.git"
+
+    def test_short_or_unknown_prefix_is_not_a_token(self) -> None:
+        token = tokens.github_token()
+        assert _messages("ci.sh", f"T={token[:30]}") == []
+        assert _messages("ci.sh", f"T=ghx_{token[4:]}") == []
+        assert _messages("ci.sh", f"T=xghp_{token[4:]}") == []

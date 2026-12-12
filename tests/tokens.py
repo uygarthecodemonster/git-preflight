@@ -28,3 +28,13 @@ def pseudo_random(length: int, alphabet: str = ALNUM, seed: str = "0") -> str:
 
 def aws_access_key_id(seed: str = "0", prefix: str = "AKIA") -> str:
     return prefix + pseudo_random(16, BASE32, seed)
+
+
+def github_token(seed: str = "0", kind: str = "p") -> str:
+    return f"gh{kind}_" + pseudo_random(36, ALNUM, seed)
+
+
+def github_fine_grained_token(seed: str = "0") -> str:
+    return (
+        "github_pat_" + pseudo_random(22, ALNUM, seed) + "_" + pseudo_random(59, ALNUM, seed + "b")
+    )

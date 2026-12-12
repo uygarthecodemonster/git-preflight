@@ -38,6 +38,13 @@ TOKEN_PATTERNS: tuple[TokenPattern, ...] = (
         "AWS access key ID",
         r"\b(?P<secret>(?:AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16})\b",
     ),
+    # ghp_ personal, gho_ OAuth, ghu_ user-to-server, ghs_ server-to-server
+    # and ghr_ refresh tokens share one shape.
+    _pattern("GitHub token", r"\b(?P<secret>gh[pousr]_[A-Za-z0-9]{36,255})\b"),
+    _pattern(
+        "GitHub fine-grained token",
+        r"\b(?P<secret>github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59})\b",
+    ),
 )
 
 
