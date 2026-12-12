@@ -9,6 +9,7 @@ Exit codes are part of the contract with CI systems and git hooks:
 
 from __future__ import annotations
 
+import io
 import os
 import sys
 import traceback
@@ -27,7 +28,7 @@ from preflight.parser import DiffParseError
 from preflight.report.json_report import render_json
 from preflight.report.sarif import render_sarif
 from preflight.report.terminal import render_terminal
-from preflight.runner import run_check
+from preflight.runner import CheckResult, run_check
 
 EXIT_OK = 0
 EXIT_FINDINGS = 1
@@ -146,6 +147,12 @@ def check(
         Path | None,
         typer.Option("--config", "-c", metavar="FILE", help="Use this config file."),
     ] = None,
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output", "-o", metavar="FILE", help="Write the report to FILE instead of stdout."
+        ),
+    ] = None,
 ) -> None:
     """Check changes for secrets, debug leftovers and other problems.
 
@@ -159,13 +166,36 @@ def check(
         fail(error)
     blocking = result.is_blocking(strict=strict)
     shown = result.only_errors() if quiet else result
-    if output_format is OutputFormat.JSON:
-        typer.echo(render_json(shown, strict=strict))
-    elif output_format is OutputFormat.SARIF:
-        typer.echo(render_sarif(shown))
+    if output is not None:
+        write_text(output, _render(shown, output_format, strict=strict))
+    elif output_format is not OutputFormat.TERMINAL:
+        typer.echo(_render(shown, output_format, strict=strict), nl=False)
     elif shown.findings or not quiet:
         render_terminal(shown, Console())
     raise typer.Exit(EXIT_FINDINGS if blocking else EXIT_OK)
+
+
+def _render(result: CheckResult, output_format: OutputFormat, *, strict: bool) -> str:
+    """Render a result as text that ends with a newline."""
+    if output_format is OutputFormat.JSON:
+        return render_json(result, strict=strict) + "\n"
+    if output_format is OutputFormat.SARIF:
+        return render_sarif(result) + "\n"
+    stream = io.StringIO()
+    render_terminal(result, Console(file=stream, color_system=None))
+    return stream.getvalue()
+
+
+def write_text(path: Path, text: str) -> None:
+    """Write a report file as UTF-8 with LF line endings on every platform.
+
+    Shell redirection is not a substitute: PowerShell re-encodes redirected
+    output, which corrupts JSON and SARIF for the tools that read them.
+    """
+    try:
+        path.write_text(text, encoding="utf-8", newline="\n")
+    except OSError as error:
+        fail(f"cannot write {path}: {error.strerror}")
 
 
 def main() -> None:

@@ -193,6 +193,47 @@ class TestSarifFormat:
         assert json.loads(output)["runs"][0]["results"] == []
 
 
+class TestOutputFile:
+    def test_sarif_is_written_to_the_file_and_not_to_stdout(
+        self, in_repo: GitRepo, tmp_path: Path
+    ) -> None:
+        stage_secret(in_repo)
+        target = tmp_path / "preflight.sarif"
+        code, output = invoke("check", "--format", "sarif", "--output", str(target))
+        assert code == EXIT_FINDINGS
+        assert output == ""
+        assert json.loads(target.read_text(encoding="utf-8"))["version"] == "2.1.0"
+
+    def test_file_is_utf8_with_lf_endings(self, in_repo: GitRepo, tmp_path: Path) -> None:
+        in_repo.write("docs/café.md", "<!-- TODO: übersetzen -->\n")
+        in_repo.stage()
+        target = tmp_path / "report.txt"
+        assert invoke("check", "-o", str(target))[0] == EXIT_OK
+        data = target.read_bytes()
+        assert b"\r" not in data
+        assert data.endswith(b"(staged changes).\n")
+        assert "docs/café.md" in data.decode("utf-8")
+        assert "<!-- TODO: übersetzen -->" in data.decode("utf-8")
+
+    def test_json_file_ends_with_a_newline(self, in_repo: GitRepo, tmp_path: Path) -> None:
+        target = tmp_path / "report.json"
+        invoke("check", "-f", "json", "-o", str(target))
+        text = target.read_text(encoding="utf-8")
+        assert text.endswith("}\n")
+        assert json.loads(text)["findings"] == []
+
+    def test_quiet_applies_to_the_file(self, in_repo: GitRepo, tmp_path: Path) -> None:
+        stage_todo(in_repo)
+        target = tmp_path / "report.json"
+        invoke("check", "-f", "json", "-q", "-o", str(target))
+        assert json.loads(target.read_text(encoding="utf-8"))["findings"] == []
+
+    def test_unwritable_path_is_an_error(self, in_repo: GitRepo, tmp_path: Path) -> None:
+        code, output = invoke("check", "-o", str(tmp_path / "missing-dir" / "report.txt"))
+        assert code == EXIT_ERROR
+        assert "preflight: error: cannot write" in output
+
+
 class TestErrors:
     def test_outside_a_repository(
         self, tmp_path: Path, isolated_git_env: None, monkeypatch: pytest.MonkeyPatch
