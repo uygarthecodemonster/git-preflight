@@ -7,6 +7,7 @@ name = "git-preflight"
 dynamic = ["version"]
 description = "Diff-aware pre-commit and pre-PR checks with a low false-positive rate."
 license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 keywords = ["git", "pre-commit", "secrets", "lint", "diff", "cli"]
 classifiers = [
