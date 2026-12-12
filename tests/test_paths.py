@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from preflight.paths import is_lockfile, is_source_file, is_test_path
+from preflight.paths import (
+    Category,
+    categorize,
+    is_lockfile,
+    is_migration,
+    is_source_file,
+    is_test_path,
+)
 
 
 @pytest.mark.parametrize(
@@ -88,3 +95,69 @@ def test_is_source_file(path: str) -> None:
 @pytest.mark.parametrize("path", ["README.md", "config.yaml", "Makefile", "data.json", "a.pyc"])
 def test_is_not_source_file(path: str) -> None:
     assert not is_source_file(path)
+
+
+@pytest.mark.parametrize(
+    ("path", "category"),
+    [
+        ("src/auth/login.py", Category.SOURCE),
+        ("web/src/App.tsx", Category.SOURCE),
+        ("scripts/release.sh", Category.SOURCE),
+        ("db/schema.sql", Category.SOURCE),
+        ("web/styles/main.css", Category.SOURCE),
+        ("tests/test_login.py", Category.TESTS),
+        ("src/auth/login_test.go", Category.TESTS),
+        ("tests/fixtures/users.json", Category.TESTS),
+        ("README.md", Category.DOCS),
+        ("docs/guide/install.rst", Category.DOCS),
+        ("docs/conf.py", Category.DOCS),
+        ("LICENSE", Category.DOCS),
+        ("pyproject.toml", Category.DEPENDENCIES),
+        ("requirements-dev.txt", Category.DEPENDENCIES),
+        ("frontend/package.json", Category.DEPENDENCIES),
+        ("frontend/package-lock.json", Category.DEPENDENCIES),
+        ("go.sum", Category.DEPENDENCIES),
+        (".github/workflows/ci.yml", Category.CI),
+        (".github/dependabot.yml", Category.CI),
+        (".gitlab-ci.yml", Category.CI),
+        ("Jenkinsfile", Category.CI),
+        ("config/settings.yaml", Category.CONFIG),
+        ("Dockerfile", Category.CONFIG),
+        (".gitignore", Category.CONFIG),
+        (".env.example", Category.CONFIG),
+        ("infra/main.tf", Category.CONFIG),
+        ("assets/logo.png", Category.ASSETS),
+        ("static/fonts/inter.woff2", Category.ASSETS),
+        ("docs/diagram.svg", Category.DOCS),
+        ("data/export.csv", Category.OTHER),
+        ("bin/tool", Category.OTHER),
+    ],
+)
+def test_categorize(path: str, category: Category) -> None:
+    assert categorize(path) is category
+
+
+def test_categories_are_declared_in_report_order() -> None:
+    assert [category.value for category in Category] == [
+        "Source",
+        "Tests",
+        "Documentation",
+        "Dependencies and build",
+        "CI/CD",
+        "Configuration",
+        "Assets",
+        "Other",
+    ]
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["app/migrations/0002_add_email.py", "db/migrate/20240101_users.rb", "alembic/versions/a1.py"],
+)
+def test_is_migration(path: str) -> None:
+    assert is_migration(path)
+
+
+@pytest.mark.parametrize("path", ["src/migrations.py", "docs/migration-guide.md", "migrate.py"])
+def test_is_not_migration(path: str) -> None:
+    assert not is_migration(path)

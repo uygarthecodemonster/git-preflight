@@ -7,6 +7,7 @@ lockfile?"), so the heuristics live here instead of being repeated.
 from __future__ import annotations
 
 import re
+from enum import StrEnum
 from pathlib import PurePosixPath
 
 _TEST_DIRECTORIES = frozenset(
@@ -63,3 +64,77 @@ def is_lockfile(path: str) -> bool:
 def is_source_file(path: str) -> bool:
     """True for files in a programming language that is normally unit tested."""
     return PurePosixPath(path).suffix.lower() in SOURCE_EXTENSIONS
+
+
+class Category(StrEnum):
+    """What role a file plays in a project. Declaration order is report order."""
+
+    SOURCE = "Source"
+    TESTS = "Tests"
+    DOCS = "Documentation"
+    DEPENDENCIES = "Dependencies and build"
+    CI = "CI/CD"
+    CONFIG = "Configuration"
+    ASSETS = "Assets"
+    OTHER = "Other"
+
+
+_CI_PREFIXES = (".github/", ".circleci/", ".gitlab/", ".buildkite/")
+_CI_NAMES = frozenset(
+    {
+        ".gitlab-ci.yml",
+        "Jenkinsfile",
+        "azure-pipelines.yml",
+        ".travis.yml",
+        "bitbucket-pipelines.yml",
+    }
+)
+_MANIFEST_NAMES = frozenset(
+    {
+        "pyproject.toml", "setup.py", "setup.cfg", "Pipfile", "environment.yml",
+        "package.json", "go.mod", "Cargo.toml", "Gemfile", "pom.xml", "build.gradle",
+        "build.gradle.kts", "composer.json", "pubspec.yaml", "mix.exs",
+    }
+)  # fmt: skip
+_DOC_EXTENSIONS = frozenset({".md", ".mdx", ".rst", ".adoc", ".txt"})
+_DOC_NAMES = frozenset({"LICENSE", "NOTICE", "AUTHORS", "CHANGELOG", "README", "CODEOWNERS"})
+_CONFIG_EXTENSIONS = frozenset(
+    {".toml", ".yaml", ".yml", ".json", ".ini", ".cfg", ".conf", ".properties", ".tf", ".xml"}
+)
+_CONFIG_NAMES = frozenset({"Dockerfile", "Makefile", "Procfile", "Vagrantfile"})
+_ASSET_EXTENSIONS = frozenset(
+    {
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".svg", ".avif",
+        ".woff", ".woff2", ".ttf", ".otf", ".eot", ".pdf", ".mp3", ".mp4", ".wav",
+    }
+)  # fmt: skip
+_EXTRA_SOURCE_EXTENSIONS = frozenset(
+    {".sh", ".bash", ".zsh", ".ps1", ".sql", ".html", ".css", ".scss", ".vue", ".svelte", ".h"}
+)
+
+
+def categorize(path: str) -> Category:
+    """Assign a path to exactly one category. The first matching test wins."""
+    parsed = PurePosixPath(path)
+    name, extension = parsed.name, parsed.suffix.lower()
+    if is_test_path(path):
+        return Category.TESTS
+    if path.startswith(_CI_PREFIXES) or name in _CI_NAMES:
+        return Category.CI
+    if is_lockfile(path) or name in _MANIFEST_NAMES or name.startswith("requirements"):
+        return Category.DEPENDENCIES
+    if extension in _DOC_EXTENSIONS or name in _DOC_NAMES or parsed.parts[0] == "docs":
+        return Category.DOCS
+    if is_source_file(path) or extension in _EXTRA_SOURCE_EXTENSIONS:
+        return Category.SOURCE
+    if extension in _ASSET_EXTENSIONS:
+        return Category.ASSETS
+    if extension in _CONFIG_EXTENSIONS or name in _CONFIG_NAMES or name.startswith("."):
+        return Category.CONFIG
+    return Category.OTHER
+
+
+def is_migration(path: str) -> bool:
+    """True for database migration scripts, which deserve a second look."""
+    parts = [part.lower() for part in PurePosixPath(path).parts[:-1]]
+    return any(part in ("migrations", "migrate", "alembic") for part in parts)
