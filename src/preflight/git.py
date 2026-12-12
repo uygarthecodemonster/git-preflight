@@ -165,3 +165,31 @@ def _object_sizes(root: Path, paths: Sequence[str], prefix: str) -> dict[str, in
         if kind == "blob" and size.isdigit():
             sizes[path] = int(size)
     return sizes
+
+
+_BASE_CANDIDATES = ("origin/main", "origin/master", "main", "master")
+
+
+def default_base(root: Path) -> str | None:
+    """Guess the branch a pull request would target.
+
+    The remote's default branch wins when it is known. Otherwise the usual
+    names are tried, remote-tracking branches first because a local ``main``
+    may lag behind the remote one.
+    """
+    try:
+        head = run_git(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], root)
+    except GitError:
+        head = ""
+    for candidate in (head.strip(), *_BASE_CANDIDATES):
+        if candidate and _ref_exists(root, candidate):
+            return candidate
+    return None
+
+
+def _ref_exists(root: Path, ref: str) -> bool:
+    try:
+        run_git(["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], root)
+    except GitError:
+        return False
+    return True

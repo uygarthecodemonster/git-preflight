@@ -10,6 +10,7 @@ from preflight.git import (
     DiffMode,
     DiffSource,
     GitError,
+    default_base,
     file_sizes,
     has_commits,
     read_diff,
@@ -205,3 +206,35 @@ class TestFileSizes:
         repo.write("ok.txt", "x\n")
         repo.stage()
         assert file_sizes(repo.root, ["bad\nname.txt", "ok.txt"], DiffSource()) == {"ok.txt": 2}
+
+
+class TestDefaultBase:
+    def test_no_commits_means_no_base(self, repo: GitRepo) -> None:
+        assert default_base(repo.root) is None
+
+    def test_local_main(self, repo: GitRepo) -> None:
+        repo.commit("initial")
+        assert default_base(repo.root) == "main"
+
+    def test_local_master(self, repo: GitRepo) -> None:
+        repo.git("checkout", "-q", "-b", "master")
+        repo.commit("initial")
+        repo.git("checkout", "-q", "-b", "feature")
+        assert default_base(repo.root) == "master"
+
+    def test_remote_tracking_branch_wins_over_the_local_one(self, repo: GitRepo) -> None:
+        repo.commit("initial")
+        repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        assert default_base(repo.root) == "origin/main"
+
+    def test_remote_default_branch_wins_over_the_usual_names(self, repo: GitRepo) -> None:
+        repo.commit("initial")
+        repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        repo.git("update-ref", "refs/remotes/origin/develop", "HEAD")
+        repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop")
+        assert default_base(repo.root) == "origin/develop"
+
+    def test_unusual_branch_names_are_not_guessed(self, repo: GitRepo) -> None:
+        repo.git("checkout", "-q", "-b", "trunk")
+        repo.commit("initial")
+        assert default_base(repo.root) is None
