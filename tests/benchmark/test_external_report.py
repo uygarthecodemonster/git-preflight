@@ -175,6 +175,28 @@ class TestCommandLine:
         assert text.startswith("# Results on CredData")
         assert tokens.github_token() not in text
 
+    def test_findings_are_saved_once_and_reused(
+        self,
+        dataset: Path,
+        results: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        saved = tmp_path / "findings.json"
+        assert cli.main(["--creddata", str(dataset), "--findings", str(saved), "--write"]) == 0
+        first = results.read_text(encoding="utf-8")
+        assert saved.is_file()
+        assert "Saved findings to" in " ".join(capsys.readouterr().out.split())
+
+        def no_second_run(*args: object, **options: object) -> None:
+            raise AssertionError("the tools must not run again")
+
+        monkeypatch.setattr(cli, "run_external", no_second_run)
+        assert cli.main(["--creddata", str(dataset), "--findings", str(saved), "--write"]) == 0
+        assert results.read_text(encoding="utf-8") == first
+        assert "Read saved findings from" in " ".join(capsys.readouterr().out.split())
+
     def test_a_directory_that_is_not_the_dataset_is_an_error(
         self, tmp_path: Path, results: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

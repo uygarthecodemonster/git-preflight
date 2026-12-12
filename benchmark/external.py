@@ -12,13 +12,14 @@ kept, printed or written anywhere.
 
 from __future__ import annotations
 
+import json
 import tempfile
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from benchmark.creddata import CredData, LabelledFile
+from benchmark.creddata import CredData, CredDataError, LabelledFile
 from benchmark.tools import (
     PREFLIGHT_ALL,
     PREFLIGHT_BLOCKING,
@@ -159,3 +160,58 @@ def run_external(
                 progress(number, len(batches))
     tools = tuple(_combine(name, results) for name, results in collected.items())
     return ExternalRun(dataset, tools, len(batches))
+
+
+def save_findings(run: ExternalRun, path: Path) -> None:
+    """Write what every tool reported to ``path``, as positions only.
+
+    A full run takes a while. With the positions saved, the results document
+    can be rendered again without running the tools. The file names dataset
+    files, so it belongs next to the dataset, not in this repository.
+    """
+    document = {
+        "fingerprint": run.dataset.fingerprint,
+        "batches": run.batches,
+        "tools": [
+            {
+                "name": tool.name,
+                "version": tool.version,
+                "command": tool.command,
+                "skipped": tool.skipped,
+                "failed_batches": tool.failed_batches,
+                "failure": tool.failure,
+                "locations": [
+                    [location.path, location.line, location.end_line]
+                    for location in sorted(tool.locations)
+                ],
+            }
+            for tool in run.tools
+        ],
+    }
+    path.write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8", newline="\n")
+
+
+def load_findings(dataset: CredData, path: Path) -> ExternalRun:
+    """Read positions saved by :func:`save_findings` for this very dataset."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        if document["fingerprint"] != dataset.fingerprint:
+            raise CredDataError(
+                f"{path} was saved for labels {document['fingerprint']}, "
+                f"but the dataset has labels {dataset.fingerprint}"
+            )
+        tools = tuple(
+            ToolRun(
+                name=tool["name"],
+                version=tool["version"],
+                command=tool["command"],
+                locations=frozenset(Location(*location) for location in tool["locations"]),
+                skipped=tool["skipped"],
+                failed_batches=tool["failed_batches"],
+                failure=tool["failure"],
+            )
+            for tool in document["tools"]
+        )
+        return ExternalRun(dataset, tools, document["batches"])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise CredDataError(f"cannot read saved findings from {path}: {error}") from error

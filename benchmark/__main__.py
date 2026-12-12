@@ -12,7 +12,7 @@ from rich.table import Table
 
 from benchmark.creddata import CredDataError, load_creddata
 from benchmark.dataset import DatasetError, load_cases
-from benchmark.external import ExternalRun, run_external
+from benchmark.external import ExternalRun, load_findings, run_external, save_findings
 from benchmark.external_report import render_external
 from benchmark.linescore import score_lines
 from benchmark.report import percent, render_markdown
@@ -72,14 +72,25 @@ def _print_external(run: ExternalRun, console: Console) -> None:
             )
 
 
-def _run_creddata(directory: Path, jobs: int, write: bool, console: Console) -> int:
+def _run_creddata(
+    directory: Path, jobs: int, write: bool, findings: Path | None, console: Console
+) -> int:
     try:
         dataset = load_creddata(directory)
-        run = run_external(
-            dataset,
-            jobs=jobs,
-            progress=lambda done, total: console.print(f"batch {done} of {total}", markup=False),
-        )
+        if findings is not None and findings.is_file():
+            run = load_findings(dataset, findings)
+            console.print(f"Read saved findings from {findings}", markup=False)
+        else:
+            run = run_external(
+                dataset,
+                jobs=jobs,
+                progress=lambda done, total: console.print(
+                    f"batch {done} of {total}", markup=False
+                ),
+            )
+            if findings is not None:
+                save_findings(run, findings)
+                console.print(f"Saved findings to {findings}", markup=False)
     except (CredDataError, WorkspaceError) as error:
         console.print(f"benchmark: error: {error}", markup=False)
         return 2
@@ -109,10 +120,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--jobs", type=int, default=4, help="batches to scan at the same time (CredData only)"
     )
+    parser.add_argument(
+        "--findings",
+        metavar="FILE",
+        type=Path,
+        help="CredData only: reuse the finding positions saved in FILE if it exists, "
+        "otherwise run the tools and save them there. Keep it outside this repository.",
+    )
     arguments = parser.parse_args(argv)
     console = Console()
     if arguments.creddata is not None:
-        return _run_creddata(arguments.creddata, arguments.jobs, arguments.write, console)
+        return _run_creddata(
+            arguments.creddata, arguments.jobs, arguments.write, arguments.findings, console
+        )
     try:
         benchmark = run_benchmark(load_cases())
     except (DatasetError, WorkspaceError) as error:

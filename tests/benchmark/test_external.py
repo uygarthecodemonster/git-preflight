@@ -6,8 +6,17 @@ from pathlib import Path
 
 import pytest
 
-from benchmark.creddata import CredData, LabelledFile, load_creddata
-from benchmark.external import TOOL_NAMES, ToolRun, make_batches, run_external, scan
+from benchmark.creddata import CredData, CredDataError, LabelledFile, load_creddata
+from benchmark.external import (
+    TOOL_NAMES,
+    ExternalRun,
+    ToolRun,
+    load_findings,
+    make_batches,
+    run_external,
+    save_findings,
+    scan,
+)
 from benchmark.tools import (
     PREFLIGHT_ALL,
     PREFLIGHT_BLOCKING,
@@ -208,3 +217,52 @@ class TestScan:
             ("gitleaks", None),
             ("detect-secrets", "not installed"),
         ]
+
+
+class TestSavedFindings:
+    RUN_TOOLS = (
+        ToolRun(
+            "alpha",
+            version="1.0",
+            command="alpha scan",
+            locations=frozenset(
+                {Location("data/aaaa0001/src/f1.py", 3, 3), Location("k.pem", 1, 9)}
+            ),
+            failed_batches=1,
+            failure="failed: timed out",
+        ),
+        ToolRun("gitleaks", skipped="not installed"),
+    )
+
+    def test_round_trip(self, dataset: CredData, tmp_path: Path) -> None:
+        run = ExternalRun(dataset, self.RUN_TOOLS, batches=7)
+        target = tmp_path / "findings.json"
+        save_findings(run, target)
+        assert load_findings(dataset, target) == run
+
+    def test_only_positions_are_saved(self, dataset: CredData, tmp_path: Path) -> None:
+        target = tmp_path / "findings.json"
+        save_findings(run_external(dataset), target)
+        text = target.read_text(encoding="utf-8")
+        assert '"data/aaaa0001/src/f1.py"' in text
+        assert tokens.github_token() not in text
+
+    def test_findings_of_other_labels_are_refused(self, dataset: CredData, tmp_path: Path) -> None:
+        target = tmp_path / "findings.json"
+        save_findings(ExternalRun(dataset, self.RUN_TOOLS, batches=1), target)
+        other = CredData(dataset.root, dataset.files, 0, None, fingerprint="000000000000")
+        with pytest.raises(CredDataError, match="was saved for labels"):
+            load_findings(other, target)
+
+    @pytest.mark.parametrize("content", ["not json", "{}", "[1, 2]"])
+    def test_an_unreadable_file_is_an_error(
+        self, dataset: CredData, tmp_path: Path, content: str
+    ) -> None:
+        target = tmp_path / "findings.json"
+        target.write_text(content, encoding="utf-8")
+        with pytest.raises(CredDataError, match="cannot read saved findings"):
+            load_findings(dataset, target)
+
+    def test_a_missing_file_is_an_error(self, dataset: CredData, tmp_path: Path) -> None:
+        with pytest.raises(CredDataError, match="cannot read saved findings"):
+            load_findings(dataset, tmp_path / "absent.json")
