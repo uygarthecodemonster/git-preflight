@@ -59,6 +59,10 @@ select = [
     "RUF", # ruff-specific
 ]
 
+[tool.ruff.lint.per-file-ignores]
+# Diff fixtures contain blank context lines, which are a single space.
+"tests/**" = ["W293"]
+
 [tool.mypy]
 strict = true
 files = ["src", "tests"]

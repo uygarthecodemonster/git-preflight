@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from preflight.models import FileStatus
+from preflight.models import FileStatus, LineType
 from preflight.parser import DiffParseError, parse_diff
 
 MODIFIED = """\
@@ -15,7 +15,7 @@ index 83db48f..bf2a1c9 100644
 @@ -1,3 +1,4 @@
  import os
 +import sys
-
+ 
  def main():
 """
 
@@ -109,3 +109,130 @@ class TestHunkHeaders:
         diff = f"diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n{header}\n"
         with pytest.raises(DiffParseError, match="malformed hunk"):
             parse_diff(diff)
+
+
+MULTI_HUNK = """\
+diff --git a/calc.py b/calc.py
+index 1111111..2222222 100644
+--- a/calc.py
++++ b/calc.py
+@@ -2,5 +2,6 @@ import math
+ 
+ 
+ def area(radius):
+-    return 3.14 * radius * radius
++    pi = math.pi
++    return pi * radius * radius
+ 
+@@ -20,4 +21,3 @@ def volume(radius):
+     return area(radius) * height
+ 
+-# old helper
+ def perimeter(radius):
+"""
+
+
+def _numbering(diff: str) -> list[tuple[str, int | None, int | None]]:
+    (file,) = parse_diff(diff)
+    return [
+        (str(line.line_type), line.old_lineno, line.new_lineno)
+        for hunk in file.hunks
+        for line in hunk.lines
+    ]
+
+
+class TestHunkBodies:
+    def test_line_types_and_content(self) -> None:
+        (file,) = parse_diff(MODIFIED)
+        lines = file.hunks[0].lines
+        assert [line.line_type for line in lines] == [
+            LineType.CONTEXT,
+            LineType.ADDED,
+            LineType.CONTEXT,
+            LineType.CONTEXT,
+        ]
+        assert [line.content for line in lines] == ["import os", "import sys", "", "def main():"]
+
+    def test_line_numbers_follow_both_sides(self) -> None:
+        assert _numbering(MODIFIED) == [
+            ("context", 1, 1),
+            ("added", None, 2),
+            ("context", 2, 3),
+            ("context", 3, 4),
+        ]
+
+    def test_line_numbers_restart_from_each_hunk_header(self) -> None:
+        assert _numbering(MULTI_HUNK) == [
+            ("context", 2, 2),
+            ("context", 3, 3),
+            ("context", 4, 4),
+            ("removed", 5, None),
+            ("added", None, 5),
+            ("added", None, 6),
+            ("context", 6, 7),
+            ("context", 20, 21),
+            ("context", 21, 22),
+            ("removed", 22, None),
+            ("context", 23, 23),
+        ]
+
+    def test_added_lines_report_new_line_numbers(self) -> None:
+        (file,) = parse_diff(MULTI_HUNK)
+        assert [(line.new_lineno, line.content) for line in file.added_lines] == [
+            (5, "    pi = math.pi"),
+            (6, "    return pi * radius * radius"),
+        ]
+
+    def test_content_that_looks_like_a_file_header_stays_content(self) -> None:
+        diff = (
+            "diff --git a/notes.sql b/notes.sql\n"
+            "--- a/notes.sql\n"
+            "+++ b/notes.sql\n"
+            "@@ -1,2 +1,2 @@\n"
+            "--- a/old comment\n"
+            "+++ b/new comment\n"
+            " select 1;\n"
+        )
+        (file,) = parse_diff(diff)
+        assert file.path == "notes.sql"
+        assert [(str(line.line_type), line.content) for line in file.hunks[0].lines] == [
+            ("removed", "-- a/old comment"),
+            ("added", "++ b/new comment"),
+            ("context", "select 1;"),
+        ]
+
+    def test_content_that_looks_like_a_git_header_stays_content(self) -> None:
+        diff = (
+            "diff --git a/README.md b/README.md\n"
+            "--- a/README.md\n"
+            "+++ b/README.md\n"
+            "@@ -1 +1,2 @@\n"
+            " Example:\n"
+            "+diff --git a/x b/x\n"
+        )
+        (file,) = parse_diff(diff)
+        assert [line.content for line in file.added_lines] == ["diff --git a/x b/x"]
+
+    def test_blank_context_line_with_stripped_marker_is_context(self) -> None:
+        header = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n"
+        diff = header + "@@ -1,3 +1,4 @@\n one\n\n+new\n two\n"
+        assert _numbering(diff) == [
+            ("context", 1, 1),
+            ("context", 2, 2),
+            ("added", None, 3),
+            ("context", 3, 4),
+        ]
+
+    def test_truncated_hunk_keeps_the_lines_it_has(self) -> None:
+        truncated = MODIFIED.rsplit("\n", 3)[0] + "\n" + MODIFIED.replace("app.py", "b.py")
+        first, second = parse_diff(truncated)
+        assert len(first.hunks[0].lines) == 2
+        assert second.path == "src/b.py"
+        assert len(second.hunks[0].lines) == 4
+
+    def test_next_file_starts_after_a_complete_hunk(self) -> None:
+        files = parse_diff(MULTI_HUNK + MODIFIED)
+        assert [(file.path, len(file.hunks)) for file in files] == [
+            ("calc.py", 2),
+            ("src/app.py", 1),
+        ]

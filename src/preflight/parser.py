@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum, auto
 
-from preflight.models import DiffFile, DiffHunk, FileStatus
+from preflight.models import DiffFile, DiffHunk, DiffLine, FileStatus, LineType
 
 _FILE_START = "diff --git "
 _OLD_PATH = "--- "
@@ -20,6 +20,14 @@ _HUNK_RANGE_END = " @@"
 _DEV_NULL = "/dev/null"
 # git's default prefixes plus the ones used by diff.mnemonicPrefix.
 _PATH_PREFIXES = ("a/", "b/", "c/", "i/", "o/", "w/")
+# An empty marker is a blank context line whose single space was stripped,
+# which happens when a diff passes through an editor or a mail client.
+_BODY_MARKERS = {
+    "+": LineType.ADDED,
+    "-": LineType.REMOVED,
+    " ": LineType.CONTEXT,
+    "": LineType.CONTEXT,
+}
 
 
 class DiffParseError(ValueError):
@@ -29,6 +37,7 @@ class DiffParseError(ValueError):
 class _State(Enum):
     PREAMBLE = auto()  # before the first file header
     FILE_HEADER = auto()  # inside a file, outside any hunk body
+    HUNK = auto()  # inside a hunk body
 
 
 @dataclass
@@ -40,6 +49,24 @@ class _HunkBuilder:
     new_start: int
     new_count: int
     header: str
+    lines: list[DiffLine] = field(default_factory=list)
+    old_seen: int = 0
+    new_seen: int = 0
+
+    @property
+    def is_complete(self) -> bool:
+        """True once the body holds as many lines as the header announced."""
+        return self.old_seen >= self.old_count and self.new_seen >= self.new_count
+
+    def add(self, line_type: LineType, content: str) -> None:
+        old_lineno = new_lineno = None
+        if line_type is not LineType.ADDED:
+            old_lineno = self.old_start + self.old_seen
+            self.old_seen += 1
+        if line_type is not LineType.REMOVED:
+            new_lineno = self.new_start + self.new_seen
+            self.new_seen += 1
+        self.lines.append(DiffLine(line_type, content, old_lineno, new_lineno))
 
     def build(self) -> DiffHunk:
         return DiffHunk(
@@ -48,6 +75,7 @@ class _HunkBuilder:
             new_start=self.new_start,
             new_count=self.new_count,
             header=self.header,
+            lines=tuple(self.lines),
         )
 
 
@@ -72,9 +100,12 @@ class _Parser:
     def __init__(self) -> None:
         self._files: list[DiffFile] = []
         self._file: _FileBuilder | None = None
+        self._hunk: _HunkBuilder | None = None
         self._state = _State.PREAMBLE
 
     def feed(self, line: str) -> None:
+        if self._state is _State.HUNK and self._feed_hunk_body(line):
+            return
         if line.startswith(_FILE_START):
             self._start_file(line)
         elif self._state is _State.FILE_HEADER:
@@ -91,6 +122,7 @@ class _Parser:
         self._state = _State.FILE_HEADER
 
     def _close_file(self) -> None:
+        self._close_hunk()
         if self._file is not None:
             self._files.append(self._file.build())
             self._file = None
@@ -98,7 +130,8 @@ class _Parser:
     def _feed_file_header(self, line: str) -> None:
         assert self._file is not None
         if line.startswith(_HUNK_START):
-            self._file.hunks.append(_parse_hunk_header(line).build())
+            self._hunk = _parse_hunk_header(line)
+            self._state = _State.HUNK
         elif self._file.hunks:
             # Path lines only exist before the first hunk. After it, a line
             # starting with "--- " is removed content, not a header.
@@ -107,6 +140,29 @@ class _Parser:
             self._file.old_path = _strip_prefix(line[len(_OLD_PATH) :])
         elif line.startswith(_NEW_PATH):
             self._file.new_path = _strip_prefix(line[len(_NEW_PATH) :])
+
+    def _feed_hunk_body(self, line: str) -> bool:
+        """Consume one body line. Return False if the hunk ended before it.
+
+        The header says how many lines the body has, so the parser counts
+        instead of guessing. A body line reading ``--- a/x`` is removed
+        content here, never a file header.
+        """
+        assert self._hunk is not None
+        marker = line[:1]
+        line_type = _BODY_MARKERS.get(marker)
+        if self._hunk.is_complete or line_type is None:
+            self._close_hunk()
+            return False
+        self._hunk.add(line_type, line[1:])
+        return True
+
+    def _close_hunk(self) -> None:
+        if self._hunk is not None:
+            assert self._file is not None
+            self._file.hunks.append(self._hunk.build())
+            self._hunk = None
+            self._state = _State.FILE_HEADER
 
 
 def _parse_hunk_header(line: str) -> _HunkBuilder:
