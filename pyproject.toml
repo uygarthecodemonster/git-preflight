@@ -36,6 +36,12 @@ dev = [
     "ruff>=0.5",
 ]
 
+# The scanners the benchmark compares against. Each one is optional: the
+# benchmark skips a tool that is not installed.
+bench = [
+    "detect-secrets>=1.5",
+]
+
 [project.urls]
 Repository = "https://github.com/uygarthecodemonster/git-preflight"
 Issues = "https://github.com/uygarthecodemonster/git-preflight/issues"
