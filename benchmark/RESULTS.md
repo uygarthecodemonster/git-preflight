@@ -15,7 +15,7 @@ what these numbers can and cannot show.
 | --- | --- | --- | --- |
 | git-preflight (blocking findings) | 0.1.0 | `preflight check --format json` | ran |
 | git-preflight (all findings) | 0.1.0 | `preflight check --format json` | ran |
-| gitleaks | - | not run | skipped: not installed (https://github.com/gitleaks/gitleaks) |
+| gitleaks | 8.30.1 | `gitleaks protect --staged` | ran |
 | detect-secrets | 1.5.0 | `detect-secrets scan --no-verify` | ran |
 
 ## Summary
@@ -24,32 +24,33 @@ what these numbers can and cannot show.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | git-preflight (blocking findings) | 100.0% | 87.2% | 93.2% | 0.0% | 41 | 0 | 6 | 60 |
 | git-preflight (all findings) | 93.3% | 89.4% | 91.3% | 5.0% | 42 | 3 | 5 | 57 |
+| gitleaks | 97.1% | 72.3% | 82.9% | 1.7% | 34 | 1 | 13 | 59 |
 | detect-secrets | 71.2% | 78.7% | 74.7% | 25.0% | 37 | 15 | 10 | 45 |
 
 ## By category
 
 Secrets found, out of the cases in each category (higher is better):
 
-| Category | Cases | git-preflight (blocking findings) | git-preflight (all findings) | detect-secrets |
-| --- | --- | --- | --- | --- |
-| provider-token | 23 | 23 | 23 | 20 |
-| private-key | 3 | 3 | 3 | 3 |
-| credential-in-url | 3 | 3 | 3 | 2 |
-| credential-assignment | 14 | 12 | 12 | 11 |
-| unlabelled-random | 4 | 0 | 1 | 1 |
+| Category | Cases | git-preflight (blocking findings) | git-preflight (all findings) | gitleaks | detect-secrets |
+| --- | --- | --- | --- | --- | --- |
+| provider-token | 23 | 23 | 23 | 22 | 20 |
+| private-key | 3 | 3 | 3 | 3 | 3 |
+| credential-in-url | 3 | 3 | 3 | 0 | 2 |
+| credential-assignment | 14 | 12 | 12 | 8 | 11 |
+| unlabelled-random | 4 | 0 | 1 | 1 | 1 |
 
 Benign cases flagged, out of the cases in each category (lower is better):
 
-| Category | Cases | git-preflight (blocking findings) | git-preflight (all findings) | detect-secrets |
-| --- | --- | --- | --- | --- |
-| placeholder | 7 | 0 | 0 | 4 |
-| reference | 8 | 0 | 0 | 1 |
-| lockfile-hash | 8 | 0 | 0 | 1 |
-| encoded-blob | 4 | 0 | 0 | 2 |
-| public-key | 4 | 0 | 1 | 1 |
-| identifier | 13 | 0 | 2 | 2 |
-| test-fixture | 4 | 0 | 0 | 2 |
-| ordinary-code | 12 | 0 | 0 | 2 |
+| Category | Cases | git-preflight (blocking findings) | git-preflight (all findings) | gitleaks | detect-secrets |
+| --- | --- | --- | --- | --- | --- |
+| placeholder | 7 | 0 | 0 | 0 | 4 |
+| reference | 8 | 0 | 0 | 0 | 1 |
+| lockfile-hash | 8 | 0 | 0 | 0 | 1 |
+| encoded-blob | 4 | 0 | 0 | 0 | 2 |
+| public-key | 4 | 0 | 1 | 0 | 1 |
+| identifier | 13 | 0 | 2 | 1 | 2 |
+| test-fixture | 4 | 0 | 0 | 0 | 2 |
+| ordinary-code | 12 | 0 | 0 | 0 | 2 |
 
 ## Every miss and every false alarm
 
@@ -82,6 +83,28 @@ Benign cases flagged (3):
 
 - `public-jwks` (public-key): A public JSON Web Key set.
 - `identifier-stripe-publishable-key` (identifier): A Stripe publishable key is meant to be shipped to browsers.
+- `identifier-recaptcha-site-key` (identifier): A reCAPTCHA site key is the public half of the pair.
+
+### gitleaks
+
+Secrets missed (13):
+
+- `anthropic-key-typescript` (provider-token): Anthropic API key.
+- `postgres-url-password` (credential-in-url): Database password inside a connection URL.
+- `mongo-url-compose` (credential-in-url): MongoDB password inside a connection URL.
+- `redis-url-env` (credential-in-url): Redis password inside a URL with an empty user name.
+- `env-database-password` (credential-assignment): A generated database password in an environment file.
+- `php-define-password` (credential-assignment): Database password in a PHP define call.
+- `go-password-literal` (credential-assignment): Password literal in Go.
+- `python-password-keyword-argument` (credential-assignment): A modification that adds a password as a keyword argument.
+- `django-secret-key` (credential-assignment): Django SECRET_KEY with a generated value.
+- `csharp-connection-string` (credential-assignment): A password inside a .NET connection string.
+- `curl-basic-auth` (unlabelled-random): User and password passed to curl.
+- `basic-auth-header-js` (unlabelled-random): A Basic authorization header holds an encoded user and password.
+- `hmac-key-unnamed-python` (unlabelled-random): A generated HMAC key under a name that says nothing.
+
+Benign cases flagged (1):
+
 - `identifier-recaptcha-site-key` (identifier): A reCAPTCHA site key is the public half of the pair.
 
 ### detect-secrets
