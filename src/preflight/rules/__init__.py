@@ -8,6 +8,7 @@ are the same on every run.
 from __future__ import annotations
 
 from preflight.rules.base import LineRule, Rule, RuleContext
+from preflight.rules.companion import MissingTestRule
 from preflight.rules.conflicts import MergeConflictRule
 from preflight.rules.debug import DebuggerRule, DebugPrintRule
 from preflight.rules.files import BinaryArtifactRule, LargeFileRule
@@ -19,6 +20,7 @@ RULE_CLASSES: tuple[type[Rule], ...] = (
     DebugPrintRule,
     LargeFileRule,
     MergeConflictRule,
+    MissingTestRule,
     TodoRule,
 )
 

@@ -108,7 +108,7 @@ def test_context_carries_files_sizes_and_the_size_limit() -> None:
 
 
 def test_registered_rules_run_by_default() -> None:
-    conflict = added_file("a.py", ["<<<<<<< HEAD", "=======", ">>>>>>> other"])
+    conflict = added_file("notes.txt", ["<<<<<<< HEAD", "=======", ">>>>>>> other"])
     assert {finding.rule_id for finding in run_rules([conflict])} == {"PF009"}
 
 
