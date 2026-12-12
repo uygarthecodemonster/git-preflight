@@ -74,3 +74,15 @@ def npm_token(seed: str = "0") -> str:
 
 def pypi_token(seed: str = "0") -> str:
     return "pypi-" + "AgEIcHlwaS5vcmc" + pseudo_random(70, ALNUM, seed)
+
+
+def google_api_key(seed: str = "0") -> str:
+    return "AIza" + pseudo_random(35, ALNUM, seed)
+
+
+def sendgrid_key(seed: str = "0") -> str:
+    return "SG." + pseudo_random(22, ALNUM, seed) + "." + pseudo_random(43, ALNUM, seed + "b")
+
+
+def twilio_key(seed: str = "0") -> str:
+    return "SK" + pseudo_random(32, "0123456789abcdef", seed)

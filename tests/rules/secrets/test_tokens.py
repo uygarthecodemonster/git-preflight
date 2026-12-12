@@ -190,3 +190,25 @@ class TestPackageAndForgeTokens:
     )
     def test_lookalikes_are_not_tokens(self, line: str) -> None:
         assert _messages("notes.txt", line) == []
+
+
+class TestCloudServiceKeys:
+    def test_google_api_key(self) -> None:
+        line = f'const maps = {{ key: "{tokens.google_api_key()}" }};'
+        assert _messages("maps.js", line) == ["Google API key detected"]
+
+    def test_sendgrid_key(self) -> None:
+        line = f"SENDGRID_API_KEY={tokens.sendgrid_key()}"
+        assert _messages(".env", line) == ["SendGrid API key detected"]
+
+    def test_twilio_key(self) -> None:
+        line = f'client = Client("{tokens.twilio_key()}", secret)'
+        assert _messages("sms.py", line) == ["Twilio API key detected"]
+
+    def test_wrong_lengths_are_not_keys(self) -> None:
+        assert _messages("maps.js", f'key: "{tokens.google_api_key()[:30]}"') == []
+        assert _messages("sms.py", f'sid = "{tokens.twilio_key()}0"') == []
+        assert _messages("mail.py", f'key = "{tokens.sendgrid_key()[:40]}"') == []
+
+    def test_upper_case_hex_is_not_a_twilio_key(self) -> None:
+        assert _messages("sms.py", f'sid = "{tokens.twilio_key().upper()}"') == []

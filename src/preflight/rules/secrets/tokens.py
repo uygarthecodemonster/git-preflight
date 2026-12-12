@@ -70,6 +70,12 @@ TOKEN_PATTERNS: tuple[TokenPattern, ...] = (
         "PyPI API token",
         r"\b(?P<secret>pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,})(?![A-Za-z0-9_-])",
     ),
+    _pattern("Google API key", r"\b(?P<secret>AIza[A-Za-z0-9_-]{35})(?![A-Za-z0-9_-])"),
+    _pattern(
+        "SendGrid API key",
+        r"\b(?P<secret>SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])",
+    ),
+    _pattern("Twilio API key", r"\b(?P<secret>SK[0-9a-f]{32})\b"),
     # PEM and OpenSSH private keys, and armoured PGP private key blocks. The
     # key material is on the following lines, so the header is enough.
     _pattern(
