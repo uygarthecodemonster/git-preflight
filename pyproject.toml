@@ -82,6 +82,8 @@ branch = true
 
 [tool.coverage.report]
 show_missing = true
+# The floor, not the target: a run below it fails wherever coverage is measured.
+fail_under = 90
 exclude_also = [
     "if TYPE_CHECKING:",
     "raise NotImplementedError",
