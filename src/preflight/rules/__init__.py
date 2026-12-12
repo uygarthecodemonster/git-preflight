@@ -10,10 +10,11 @@ from __future__ import annotations
 from preflight.rules.base import LineRule, Rule, RuleContext
 from preflight.rules.conflicts import MergeConflictRule
 from preflight.rules.debug import DebuggerRule, DebugPrintRule
-from preflight.rules.files import LargeFileRule
+from preflight.rules.files import BinaryArtifactRule, LargeFileRule
 from preflight.rules.todos import TodoRule
 
 RULE_CLASSES: tuple[type[Rule], ...] = (
+    BinaryArtifactRule,
     DebuggerRule,
     DebugPrintRule,
     LargeFileRule,

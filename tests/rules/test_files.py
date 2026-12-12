@@ -8,7 +8,7 @@ from preflight.findings import Finding, Severity
 from preflight.models import DiffFile
 from preflight.parser import parse_diff
 from preflight.rules import Rule, RuleContext
-from preflight.rules.files import LargeFileRule, format_size
+from preflight.rules.files import BinaryArtifactRule, LargeFileRule, format_size
 from tests.helpers import added_file, binary_file, modified_file
 
 LIMIT = 1024
@@ -91,3 +91,40 @@ class TestLargeFileRule:
 )
 def test_format_size(size: int, text: str) -> None:
     assert format_size(size) == text
+
+
+class TestBinaryArtifactRule:
+    @pytest.mark.parametrize(
+        ("path", "message"),
+        [
+            ("build/app.exe", "Unexpected binary '.exe' file added"),
+            ("lib/native.so", "Unexpected binary '.so' file added"),
+            ("target/app.jar", "Unexpected binary '.jar' file added"),
+            ("pkg/__pycache__/mod.cpython-312.pyc", "Unexpected binary '.pyc' file added"),
+            ("release.ZIP", "Unexpected binary '.zip' file added"),
+            ("data/cache.sqlite", "Unexpected binary '.sqlite' file added"),
+            ("bin/tool", "Unexpected binary file without an extension added"),
+            (".DS_Store", "Unexpected binary file without an extension added"),
+        ],
+    )
+    def test_unexpected_binary_is_reported(self, path: str, message: str) -> None:
+        (finding,) = _run(BinaryArtifactRule(), binary_file(path))
+        assert finding.rule_id == "PF008"
+        assert finding.severity is Severity.WARNING
+        assert finding.line is None
+        assert finding.message == message
+
+    @pytest.mark.parametrize(
+        "path",
+        ["docs/logo.png", "static/Photo.JPG", "fonts/inter.woff2", "docs/spec.pdf", "a/b/c.ico"],
+    )
+    def test_recognised_assets_are_allowed(self, path: str) -> None:
+        assert _run(BinaryArtifactRule(), binary_file(path)) == []
+
+    def test_text_files_are_never_artifacts(self) -> None:
+        assert _run(BinaryArtifactRule(), added_file("build/app.exe", ["not really"])) == []
+
+    def test_modified_binary_is_not_new(self) -> None:
+        diff = "diff --git a/app.exe b/app.exe\nBinary files a/app.exe and b/app.exe differ\n"
+        (file,) = parse_diff(diff)
+        assert _run(BinaryArtifactRule(), file) == []

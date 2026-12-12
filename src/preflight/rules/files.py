@@ -1,8 +1,9 @@
-"""PF007: files that are too large to belong in a repository."""
+"""PF007 and PF008: files that are too large or are unexpected binaries."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import PurePosixPath
 
 from preflight.findings import Finding, Severity
 from preflight.models import DiffFile, FileStatus
@@ -10,6 +11,18 @@ from preflight.rules.base import Rule, RuleContext
 
 _KB = 1024
 _MB = 1024 * 1024
+# Binary formats that are normally committed on purpose. Anything else that
+# git considers binary is more likely a build product or a stray download.
+_EXPECTED_BINARY_EXTENSIONS = frozenset(
+    {
+        # images
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".tiff", ".avif",
+        # fonts
+        ".woff", ".woff2", ".ttf", ".otf", ".eot",
+        # documents and media
+        ".pdf", ".mp3", ".mp4", ".wav", ".ogg", ".webm",
+    }
+)  # fmt: skip
 
 
 class LargeFileRule(Rule):
@@ -51,3 +64,21 @@ def format_size(size: int) -> str:
     if size < _MB:
         return f"{size / _KB:.0f} KB"
     return f"{size / _MB:.1f} MB"
+
+
+class BinaryArtifactRule(Rule):
+    """Warns when a change adds a binary that is not a recognised asset."""
+
+    id = "PF008"
+    name = "binary-artifact"
+    description = "A new binary file is not a recognised asset type."
+    default_severity = Severity.WARNING
+    fix = "Remove the build artifact and add it to .gitignore, or ignore the path in the config."
+
+    def check_file(self, file: DiffFile, context: RuleContext) -> Iterator[Finding]:
+        if not file.is_binary or file.status is not FileStatus.ADDED:
+            return
+        extension = PurePosixPath(file.path).suffix.lower()
+        if extension not in _EXPECTED_BINARY_EXTENSIONS:
+            kind = f"'{extension}' file" if extension else "file without an extension"
+            yield self.finding(file, f"Unexpected binary {kind} added")
