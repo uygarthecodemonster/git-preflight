@@ -302,3 +302,61 @@ class TestAddedAndDeletedFiles:
         diff = DELETED.replace("deleted file mode 100644\n", "")
         (file,) = parse_diff(diff)
         assert file.status is FileStatus.DELETED
+
+
+PURE_RENAME = """\
+diff --git a/src/old_name.py b/src/new_name.py
+similarity index 100%
+rename from src/old_name.py
+rename to src/new_name.py
+"""
+
+RENAME_WITH_EDIT = """\
+diff --git a/lib/util.py b/lib/helpers.py
+similarity index 87%
+rename from lib/util.py
+rename to lib/helpers.py
+index 4f2c1aa..9d0e3bb 100644
+--- a/lib/util.py
++++ b/lib/helpers.py
+@@ -1,3 +1,3 @@
+ def slugify(text):
+-    return text.lower()
++    return text.strip().lower()
+ 
+"""
+
+
+class TestRenamedFiles:
+    def test_pure_rename_has_both_paths_and_no_hunks(self) -> None:
+        (file,) = parse_diff(PURE_RENAME)
+        assert file.status is FileStatus.RENAMED
+        assert (file.old_path, file.new_path) == ("src/old_name.py", "src/new_name.py")
+        assert file.hunks == ()
+
+    def test_rename_with_edit_keeps_its_hunks(self) -> None:
+        (file,) = parse_diff(RENAME_WITH_EDIT)
+        assert file.status is FileStatus.RENAMED
+        assert (file.old_path, file.new_path) == ("lib/util.py", "lib/helpers.py")
+        assert [line.content for line in file.added_lines] == ["    return text.strip().lower()"]
+
+    def test_rename_paths_with_spaces_come_from_the_rename_lines(self) -> None:
+        diff = (
+            "diff --git a/my docs/a b.txt b/my docs/c d.txt\n"
+            "similarity index 100%\n"
+            "rename from my docs/a b.txt\n"
+            "rename to my docs/c d.txt\n"
+        )
+        (file,) = parse_diff(diff)
+        assert (file.old_path, file.new_path) == ("my docs/a b.txt", "my docs/c d.txt")
+
+    def test_copy_is_reported_as_an_added_file(self) -> None:
+        diff = (
+            "diff --git a/template.py b/service.py\n"
+            "similarity index 100%\n"
+            "copy from template.py\n"
+            "copy to service.py\n"
+        )
+        (file,) = parse_diff(diff)
+        assert file.status is FileStatus.ADDED
+        assert (file.old_path, file.new_path) == (None, "service.py")

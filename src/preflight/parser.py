@@ -19,6 +19,9 @@ _HUNK_START = "@@ -"
 _HUNK_RANGE_END = " @@"
 _NEW_FILE = "new file mode "
 _DELETED_FILE = "deleted file mode "
+_RENAME_FROM = "rename from "
+_RENAME_TO = "rename to "
+_COPY_TO = "copy to "
 _DEV_NULL = "/dev/null"
 # git's default prefixes plus the ones used by diff.mnemonicPrefix.
 _PATH_PREFIXES = ("a/", "b/", "c/", "i/", "o/", "w/")
@@ -89,6 +92,7 @@ class _FileBuilder:
     new_path: str | None = None
     is_new: bool = False
     is_deleted: bool = False
+    is_renamed: bool = False
     hunks: list[DiffHunk] = field(default_factory=list)
 
     @property
@@ -97,6 +101,8 @@ class _FileBuilder:
             return FileStatus.ADDED
         if self.is_deleted:
             return FileStatus.DELETED
+        if self.is_renamed:
+            return FileStatus.RENAMED
         return FileStatus.MODIFIED
 
     def build(self) -> DiffFile:
@@ -157,6 +163,16 @@ class _Parser:
             self._file.is_new = True
         elif line.startswith(_DELETED_FILE):
             self._file.is_deleted = True
+        elif line.startswith(_RENAME_FROM):
+            self._file.is_renamed = True
+            self._file.old_path = line[len(_RENAME_FROM) :]
+        elif line.startswith(_RENAME_TO):
+            self._file.is_renamed = True
+            self._file.new_path = line[len(_RENAME_TO) :]
+        elif line.startswith(_COPY_TO):
+            # A copy leaves its source untouched, so the target is a new file.
+            self._file.is_new = True
+            self._file.new_path = line[len(_COPY_TO) :]
 
     def _set_old_path(self, path: str | None) -> None:
         """Record the ``---`` path; ``/dev/null`` there means a new file."""
