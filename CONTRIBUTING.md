@@ -98,3 +98,11 @@ Two rules keep the benchmark worth reading:
 
 - **Say so when you tune.** If a rule changes because of what the benchmark showed, record the change and the numbers before and after in the benchmark section of `DESIGN.md`. A reader has to be able to tell a measurement from a fit.
 - **Label first, run second.** Decide whether a new case is a secret before running any tool on it, and never change a label because a tool disagreed with it. New cases use the `%%name%%` templates from `benchmark/generate.py`, so the file never holds a token-shaped string.
+
+### The external dataset
+
+`benchmark/RESULTS-CREDDATA.md` holds results on Samsung's CredData, which is built from credentials leaked in real projects. `DESIGN.md` explains how to generate a copy and run the benchmark on it. Three rules apply:
+
+- **Never commit any of it.** Not a file, not a line, not a path, not the saved findings. Keep the dataset outside this repository. Only scripts and the generated results document, which holds counts, belong here.
+- **Tune on the tuning split only.** A detection change that is motivated by CredData is developed by looking at repositories in the tuning split (`benchmark.creddata.split_of`). The held-out split is run once, afterwards, to report the effect.
+- **Write it down.** Record the change in the CredData section of `DESIGN.md` with the scores of both splits before and after, and regenerate the results document in the same change.
