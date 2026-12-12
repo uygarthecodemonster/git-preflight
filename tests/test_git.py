@@ -6,7 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from preflight.git import DiffMode, DiffSource, GitError, has_commits, read_diff, repo_root, run_git
+from preflight.git import (
+    DiffMode,
+    DiffSource,
+    GitError,
+    file_sizes,
+    has_commits,
+    read_diff,
+    repo_root,
+    run_git,
+)
 from preflight.parser import parse_diff
 from tests.conftest import GitRepo
 
@@ -156,3 +165,43 @@ class TestReadDiff:
 )
 def test_source_description(source: DiffSource, description: str) -> None:
     assert source.description == description
+
+
+class TestFileSizes:
+    def test_staged_sizes_come_from_the_index(self, repo: GitRepo) -> None:
+        repo.write("data.bin", b"\x00" * 2048)
+        repo.write("my docs/café.txt", "hello\n")
+        repo.stage()
+        repo.write("data.bin", b"\x00" * 10)
+        sizes = file_sizes(repo.root, ["data.bin", "my docs/café.txt"], DiffSource())
+        assert sizes == {"data.bin": 2048, "my docs/café.txt": 6}
+
+    @pytest.mark.parametrize("mode", [DiffMode.UNSTAGED, DiffMode.ALL])
+    def test_working_tree_sizes(self, repo: GitRepo, mode: DiffMode) -> None:
+        repo.write("data.bin", b"\x00" * 2048)
+        repo.stage()
+        repo.write("data.bin", b"\x00" * 10)
+        assert file_sizes(repo.root, ["data.bin"], DiffSource(mode)) == {"data.bin": 10}
+
+    def test_branch_sizes_come_from_head(self, repo: GitRepo) -> None:
+        repo.write("data.bin", b"\x00" * 2048)
+        repo.commit()
+        repo.write("data.bin", b"\x00" * 10)
+        repo.stage()
+        source = DiffSource(DiffMode.BRANCH, "main")
+        assert file_sizes(repo.root, ["data.bin"], source) == {"data.bin": 2048}
+
+    @pytest.mark.parametrize("mode", list(DiffMode))
+    def test_unknown_paths_are_left_out(self, repo: GitRepo, mode: DiffMode) -> None:
+        repo.write("known.txt", "x\n")
+        repo.commit()
+        sizes = file_sizes(repo.root, ["missing.txt", "known.txt"], DiffSource(mode, "main"))
+        assert sizes == {"known.txt": 2}
+
+    def test_no_paths_needs_no_git_call(self, tmp_path: Path) -> None:
+        assert file_sizes(tmp_path / "not-a-repo", [], DiffSource()) == {}
+
+    def test_path_with_a_newline_is_skipped(self, repo: GitRepo) -> None:
+        repo.write("ok.txt", "x\n")
+        repo.stage()
+        assert file_sizes(repo.root, ["bad\nname.txt", "ok.txt"], DiffSource()) == {"ok.txt": 2}

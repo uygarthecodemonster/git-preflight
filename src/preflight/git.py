@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -126,3 +126,42 @@ def _head_or_empty_tree(root: Path) -> str:
     # Hashing an empty tree gives its ID in the repository's own hash
     # algorithm, so this also works in SHA-256 repositories.
     return run_git(["hash-object", "-t", "tree", "--stdin"], root, stdin="").strip()
+
+
+def file_sizes(root: Path, paths: Iterable[str], source: DiffSource) -> dict[str, int]:
+    """Return the size in bytes of the new version of each path.
+
+    The new version lives in a different place per mode: the working tree
+    for unstaged and all, the index for staged, and ``HEAD`` for branch.
+    Paths that cannot be resolved are left out.
+    """
+    wanted = list(paths)
+    if not wanted:
+        return {}
+    if source.mode in (DiffMode.UNSTAGED, DiffMode.ALL):
+        return _working_tree_sizes(root, wanted)
+    prefix = ":" if source.mode is DiffMode.STAGED else "HEAD:"
+    return _object_sizes(root, wanted, prefix)
+
+
+def _working_tree_sizes(root: Path, paths: Sequence[str]) -> dict[str, int]:
+    sizes = {}
+    for path in paths:
+        file = root / path
+        if file.is_file():
+            sizes[path] = file.stat().st_size
+    return sizes
+
+
+def _object_sizes(root: Path, paths: Sequence[str], prefix: str) -> dict[str, int]:
+    """Ask git for blob sizes in one ``cat-file`` call instead of one per file."""
+    # A path containing a newline cannot be sent through the line protocol.
+    names = [path for path in paths if "\n" not in path]
+    request = "".join(f"{prefix}{path}\n" for path in names)
+    output = run_git(["cat-file", "--batch-check=%(objecttype) %(objectsize)"], root, stdin=request)
+    sizes = {}
+    for path, line in zip(names, output.splitlines(), strict=False):
+        kind, _, size = line.partition(" ")
+        if kind == "blob" and size.isdigit():
+            sizes[path] = int(size)
+    return sizes
