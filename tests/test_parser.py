@@ -565,6 +565,12 @@ class TestQuotedPaths:
         assert file.old_path == "my docs/read me.txt"
         assert file.new_path == "my docs/read me.txt"
 
+    def test_quoted_path_with_spaces_drops_the_trailing_tab(self) -> None:
+        diff = QUOTED_NON_ASCII.replace('.md"\n', '.md"\t\n')
+        (file,) = parse_diff(diff)
+        assert file.old_path == "docs/café menü.md"
+        assert file.new_path == "docs/café menü.md"
+
     def test_timestamp_after_the_path_is_dropped(self) -> None:
         diff = SPACES_UNQUOTED.replace("txt\t\n", "txt\t2026-01-01 10:00:00 +0000\n")
         (file,) = parse_diff(diff)

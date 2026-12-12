@@ -357,13 +357,16 @@ def _is_octal(text: str) -> bool:
 
 
 def _parse_patch_path(raw: str) -> str | None:
-    """Parse the path of a ``---`` or ``+++`` line."""
-    if not raw.startswith(_QUOTE):
-        # git appends a tab to an unquoted path that contains spaces, and
-        # plain ``diff -u`` appends a tab and a timestamp. A real tab in the
-        # path would have forced quoting, so the first tab ends the path.
-        raw = raw.partition("\t")[0]
-    return _strip_prefix(_unquote(raw))
+    """Parse the path of a ``---`` or ``+++`` line.
+
+    git appends a tab to a path that contains spaces, quoted or not, and
+    plain ``diff -u`` appends a tab and a timestamp. A quoted path ends at
+    its closing quote. An unquoted one ends at the first tab, because a real
+    tab in the path would have forced quoting.
+    """
+    if raw.startswith(_QUOTE):
+        return _strip_prefix(_unquote(raw[: _end_of_quoted(raw)]))
+    return _strip_prefix(raw.partition("\t")[0])
 
 
 def _end_of_quoted(text: str) -> int:
