@@ -36,6 +36,7 @@ from preflight.report.json_report import render_json
 from preflight.report.sarif import render_sarif
 from preflight.report.terminal import render_terminal
 from preflight.runner import CheckResult, run_check
+from preflight.scaffold import ScaffoldError, write_config
 from preflight.summary import build_pr_summary
 
 EXIT_OK = 0
@@ -245,6 +246,21 @@ def _branch_source(root: Path, branch: str | None) -> DiffSource:
     if base is None:
         fail("cannot detect a base branch; pass --branch BASE, or --staged for staged changes")
     return DiffSource(DiffMode.BRANCH, base)
+
+
+@app.command()
+def init(
+    force: Annotated[
+        bool, typer.Option("--force", help="Overwrite files that already exist.")
+    ] = False,
+) -> None:
+    """Write a documented .preflight.toml into the repository root."""
+    try:
+        root = repo_root(Path.cwd())
+        path = write_config(root, force=force)
+    except (GitError, ScaffoldError) as error:
+        fail(error)
+    typer.echo(f"Wrote {path}")
 
 
 def write_text(path: Path, text: str) -> None:
