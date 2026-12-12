@@ -23,6 +23,7 @@ class _Language:
     comments: tuple[str, ...]
     debuggers: tuple[str, ...] = ()
     prints: tuple[str, ...] = ()
+    quotes: str = "\"'"
 
 
 _LANGUAGES = (
@@ -42,6 +43,7 @@ _LANGUAGES = (
         comments=_C_STYLE_COMMENTS,
         debuggers=(r"(?:^|[;{}\s])debugger\s*(?:;|$)",),
         prints=(r"\bconsole\.(?:log|debug|info|trace|dir|table)\s*\(",),
+        quotes="\"'`",
     ),
     _Language(
         extensions=(".rb",),
@@ -54,6 +56,7 @@ _LANGUAGES = (
         comments=_C_STYLE_COMMENTS,
         debuggers=(r"\bruntime\.Breakpoint\s*\(",),
         prints=(r"\bfmt\.Print(?:ln|f)?\s*\(",),
+        quotes='"`',
     ),
     _Language(
         extensions=(".php",),
@@ -75,6 +78,8 @@ _LANGUAGES = (
         extensions=(".rs",),
         comments=_C_STYLE_COMMENTS,
         prints=(r"\b(?:dbg|println|eprintln)!\s*\(",),
+        # A single quote also starts a lifetime, which never closes.
+        quotes='"',
     ),
     _Language(
         extensions=(".cs",),
@@ -97,6 +102,28 @@ def _extension(path: str) -> str:
     return PurePosixPath(path).suffix.lower()
 
 
+def _in_string(text: str, position: int, quotes: str) -> bool:
+    """True if ``position`` falls inside a string literal that opens on this line.
+
+    A debugger call quoted in a test, a log message or a docstring one-liner is
+    text, not a leftover. A string that began on an earlier line cannot be
+    seen from a single added line, so that case is still reported.
+    """
+    opener = ""
+    index = 0
+    while index < position:
+        char = text[index]
+        if opener and char == "\\":
+            index += 2
+            continue
+        if char == opener:
+            opener = ""
+        elif not opener and char in quotes:
+            opener = char
+        index += 1
+    return bool(opener)
+
+
 class _LeftoverRule(LineRule):
     """Matches per-language patterns on added lines that are not comments."""
 
@@ -104,6 +131,9 @@ class _LeftoverRule(LineRule):
     patterns: ClassVar[dict[str, re.Pattern[str]]]
     _comments: ClassVar[dict[str, tuple[str, ...]]] = {
         extension: language.comments for language in _LANGUAGES for extension in language.extensions
+    }
+    _quotes: ClassVar[dict[str, str]] = {
+        extension: language.quotes for language in _LANGUAGES for extension in language.extensions
     }
 
     def applies_to(self, file: DiffFile) -> bool:
@@ -113,10 +143,13 @@ class _LeftoverRule(LineRule):
         extension = _extension(file.path)
         if line.content.lstrip().startswith(self._comments[extension]):
             return
-        match = self.patterns[extension].search(line.content)
-        if match is not None:
+        quotes = self._quotes[extension]
+        for match in self.patterns[extension].finditer(line.content):
+            if _in_string(line.content, match.start(), quotes):
+                continue
             call = match.group(0).strip(" \t;{}").removesuffix("(").strip()
             yield self.finding(file, f"{self.label} '{call}'", line=line)
+            return
 
 
 def _patterns(attribute: str) -> dict[str, re.Pattern[str]]:

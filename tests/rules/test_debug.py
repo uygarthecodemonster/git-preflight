@@ -141,3 +141,67 @@ class TestDebugPrintRule:
 
     def test_debugger_only_languages_have_no_print_patterns(self) -> None:
         assert _run(DebuggerRule(), added_file("Main.java", ["debugger;"])) == []
+
+
+class TestStringLiterals:
+    """A call quoted inside a string is text, not a leftover."""
+
+    @pytest.mark.parametrize(
+        ("path", "line"),
+        [
+            ("test_app.py", 'source = "breakpoint()"'),
+            ("test_app.py", "source = 'import pdb; pdb.set_trace()'"),
+            ("test_app.py", 'cases = ["x = 1", "breakpoint()"]'),
+            ("test_app.py", 'message = "it\'s fine: breakpoint()"'),
+            ("test_app.py", 'message = "say \\"hi\\" then breakpoint()"'),
+            ("web/app.js", 'const hint = "remove the debugger;";'),
+            ("web/app.js", "const hint = `add debugger; here`;"),
+            ("main.go", "hint := `call runtime.Breakpoint() here`"),
+        ],
+    )
+    def test_quoted_debugger_is_not_flagged(self, path: str, line: str) -> None:
+        assert _run(DebuggerRule(), added_file(path, [line])) == []
+
+    @pytest.mark.parametrize(
+        ("path", "line"),
+        [
+            ("test_app.py", 'source = "print(value)"'),
+            ("web/app.js", "const hint = 'console.log(value)';"),
+            ("main.rs", 'let hint = "dbg!(value)";'),
+            ("Main.java", 'String hint = "System.out.println(value)";'),
+        ],
+    )
+    def test_quoted_print_is_not_flagged(self, path: str, line: str) -> None:
+        assert _run(DebugPrintRule(), added_file(path, [line])) == []
+
+    @pytest.mark.parametrize(
+        ("path", "line", "call"),
+        [
+            ("app.py", 'name = "x"; breakpoint()', "breakpoint"),
+            ("app.py", 'log("done"); breakpoint()  # "quoted"', "breakpoint"),
+            ("app.py", "name = 'it\\'s'; breakpoint()", "breakpoint"),
+            ("app.py", 'path = "C:\\\\"; breakpoint()', "breakpoint"),
+        ],
+    )
+    def test_call_after_a_closed_string_is_flagged(self, path: str, line: str, call: str) -> None:
+        (finding,) = _run(DebuggerRule(), added_file(path, [line]))
+        assert finding.message == f"Debugger statement '{call}'"
+
+    def test_real_call_after_a_quoted_one_is_flagged(self) -> None:
+        file = added_file("app.py", ['hint = "breakpoint()"; breakpoint()'])
+        assert len(_run(DebuggerRule(), file)) == 1
+
+    def test_print_of_a_quoted_call_is_still_a_print(self) -> None:
+        file = added_file("app.py", ['print("breakpoint()")'])
+        assert _run(DebuggerRule(), file) == []
+        (finding,) = _run(DebugPrintRule(), file)
+        assert finding.message == "Debug output 'print'"
+
+    def test_rust_lifetime_does_not_open_a_string(self) -> None:
+        file = added_file("main.rs", ["fn show<'a>(value: &'a str) { dbg!(value); }"])
+        (finding,) = _run(DebugPrintRule(), file)
+        assert finding.message == "Debug output 'dbg!'"
+
+    def test_string_opened_on_an_earlier_line_is_not_seen(self) -> None:
+        file = added_file("test_app.py", ['source = """', "breakpoint()", '"""'])
+        assert len(_run(DebuggerRule(), file)) == 1
