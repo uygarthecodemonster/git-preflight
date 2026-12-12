@@ -7,6 +7,7 @@ from dataclasses import replace
 
 from preflight.config import Config
 from preflight.findings import Finding
+from preflight.globs import GlobSet
 from preflight.models import DiffFile
 from preflight.rules import Rule, RuleContext, all_rules
 
@@ -32,8 +33,13 @@ def run_rules(
         max_file_size=config.max_file_size,
         file_sizes=file_sizes or {},
     )
+    ignored = GlobSet(config.ignore)
     findings: list[Finding] = []
     for file in files:
+        # An ignored file is not checked, but it stays in the context so
+        # rules that relate files to each other still see the whole change.
+        if ignored.matches(file.path):
+            continue
         for rule in enabled:
             for finding in rule.check_file(file, context):
                 severity = config.severity_for(rule.id, finding.severity)

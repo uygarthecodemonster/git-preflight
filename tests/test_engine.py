@@ -110,3 +110,22 @@ def test_context_carries_files_sizes_and_the_size_limit() -> None:
 def test_registered_rules_run_by_default() -> None:
     conflict = added_file("a.py", ["<<<<<<< HEAD", "=======", ">>>>>>> other"])
     assert {finding.rule_id for finding in run_rules([conflict])} == {"PF009"}
+
+
+class TestIgnoredPaths:
+    def test_ignored_files_are_not_checked(self) -> None:
+        files = [added_file("vendor/lib.txt", ["alpha"]), added_file("src/app.txt", ["alpha"])]
+        config = Config(ignore=("vendor/",))
+        assert _summary(run_rules(files, config, rules=RULES)) == [("src/app.txt", 1, "PF901")]
+
+    def test_any_ignore_glob_may_match(self) -> None:
+        files = [added_file("a.lock", ["alpha"]), added_file("docs/b.txt", ["alpha"])]
+        config = Config(ignore=("*.lock", "docs/**"))
+        assert run_rules(files, config, rules=RULES) == []
+
+    def test_ignored_files_stay_visible_in_the_context(self) -> None:
+        files = [added_file("a.txt", ["x"]), added_file("vendor/b.txt", ["y"])]
+        config = Config(ignore=("vendor/",))
+        (finding,) = run_rules(files, config, rules=[ContextProbe()])
+        assert finding.path == "a.txt"
+        assert finding.message.startswith("2 files")
