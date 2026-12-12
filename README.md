@@ -1,0 +1,228 @@
+# git-preflight
+
+git-preflight is a diff-aware pre-commit and pre-PR checker: it judges only the lines your change adds, which keeps false positives low, and it helps you ship by drafting the pull request description and flagging new code that has no matching test change.
+
+```console
+$ git add -A
+$ preflight
+src/shop/checkout.py
+      -   WARN   PF010  New source file has no matching test change (expected tests/test_checkout.py)
+         fix: Add or update a test for the new file in the same change.
+      5   ERROR  PF004  Debugger statement 'breakpoint'
+         | breakpoint()
+         fix: Remove the debugger statement before committing.
+      7   WARN   PF005  Debug output 'print'
+         | print(amount)
+         fix: Remove the call, or use the project's logger if the output should stay.
+
+src/shop/settings.py
+      1   ERROR  PF001  AWS access key ID detected
+         | AWS_ACCESS_KEY_ID = "AKIA****"
+         fix: Remove the secret, rotate it, and load it from the environment or a secret manager.
+      3   ERROR  PF002  Hardcoded credential assigned to 'db_password'
+         | db_password = "9LJu****"
+         fix: Load the value from the environment or a secret manager instead of hardcoding it.
+
+preflight: 5 problems (3 errors, 2 warnings) in 2 of 4 changed files (staged changes).
+$ echo $?
+1
+```
+
+One of the other changed files in that run was a `package-lock.json` full of integrity hashes. It produced no findings. Secrets are never printed in full.
+
+## Why another checker
+
+- **Only added lines are judged.** A legacy file with ten old problems stays quiet when you change one unrelated line in it. You are told about what your change introduces, so a finding is always something you can fix now.
+- **Few false positives by design.** Lockfiles, integrity hashes, placeholders such as `changeme` or `<your-key>`, test fixtures and UUIDs are recognised and skipped. Every rule has a stable ID and can be suppressed on one line, disabled, or downgraded.
+- **It helps you ship.** `preflight pr-summary` writes the pull request body from the diff: what changed, grouped by area, a risk checklist that lists only the risks the change carries, and a test plan.
+- **No network, no API keys, no model.** Everything is deterministic static analysis. The same diff gives the same result on every machine.
+- **Works where you work.** Linux, macOS and Windows (CI runs on Linux and Windows); a terminal report, JSON, or SARIF for GitHub Code Scanning.
+
+## Install
+
+```console
+pipx install git-preflight
+```
+
+or, inside a virtual environment, `pip install git-preflight`. Python 3.11 or newer is required. The command is called `preflight`.
+
+To work on the tool itself:
+
+```console
+git clone https://github.com/uygarthecodemonster/git-preflight
+cd git-preflight
+pip install -e ".[dev]"
+```
+
+## Usage
+
+### Check a change
+
+```console
+preflight                      # staged changes (same as: preflight check)
+preflight --unstaged           # working tree changes that are not staged
+preflight --all                # staged and unstaged together
+preflight --branch main        # everything on this branch since it left main
+```
+
+| Option | Effect |
+| --- | --- |
+| `--strict` | Warnings block too. |
+| `--quiet`, `-q` | Show only blocking findings; print nothing when the change passes. |
+| `--format`, `-f` | `terminal` (default), `json` or `sarif`. |
+| `--output`, `-o FILE` | Write the report to a file (UTF-8, LF) instead of stdout. |
+| `--config`, `-c FILE` | Use this config file instead of the discovered one. |
+
+Exit codes are stable and meant for scripts:
+
+| Code | Meaning |
+| --- | --- |
+| `0` | The change passed. Warnings may have been shown. |
+| `1` | At least one blocking finding. |
+| `2` | preflight could not run: bad usage, invalid config, or a git error. |
+
+### Rules
+
+| ID | Name | Default | What it reports |
+| --- | --- | --- | --- |
+| PF001 | secret-token | error | A credential in a known provider format: AWS, GitHub, Stripe, Slack, GitLab, npm, PyPI, Google, SendGrid, Twilio, OpenAI, Anthropic, Hugging Face, JWTs, private key headers, passwords in URLs. |
+| PF002 | secret-assignment | error | A literal value assigned to a name such as `password`, `api_key` or `secret`. |
+| PF003 | secret-entropy | warning | A random-looking string that may be a secret. |
+| PF004 | debugger-statement | error | `breakpoint()`, `pdb.set_trace()`, `debugger;`, `binding.pry` and similar. |
+| PF005 | debug-print | warning | `print`, `console.log`, `fmt.Println`, `dbg!` and similar, by file type. |
+| PF006 | todo-comment | warning | A new `TODO`, `FIXME`, `HACK` or `XXX` comment. |
+| PF007 | large-file | error | A file larger than the limit (500 KB by default). |
+| PF008 | binary-artifact | warning | A new binary file that is not a recognised asset type. |
+| PF009 | merge-conflict-marker | error | Leftover `<<<<<<<`, `=======`, `>>>>>>>` markers. |
+| PF010 | missing-test | warning | A new source file without a matching test change. |
+
+Errors block. Warnings are shown and block only with `--strict`.
+
+To accept one line, end it with a suppression comment:
+
+```python
+def debug_here():
+    breakpoint()  # preflight: ignore[PF004]
+```
+
+`# preflight: ignore` without an ID suppresses every rule on that line.
+
+### Draft a pull request description
+
+```console
+preflight pr-summary                    # this branch against the detected base branch
+preflight pr-summary --branch develop   # against a base you name
+preflight pr-summary --staged           # the staged changes only
+preflight pr-summary --out PR_BODY.md   # write a file instead of stdout
+```
+
+The output has four sections: Summary of Changes, Files Modified by Category, Risk/Impact Checklist and Test Plan. For the change above it contains, among other lines:
+
+```markdown
+## Risk/Impact Checklist
+
+- [ ] Fix 3 blocking preflight findings: PF004 in `src/shop/checkout.py:5`, PF001 in `src/shop/settings.py:1`, PF002 in `src/shop/settings.py:3`.
+- [ ] Dependency or build files changed (`package-lock.json`): confirm every version change is intended.
+
+## Test Plan
+
+- [ ] Run the tests added or changed here: `tests/test_settings.py`.
+- [ ] Add tests for new files without a matching test: `src/shop/checkout.py`.
+- [ ] Run the full test suite.
+- [ ] Install dependencies from scratch in a clean environment.
+```
+
+With the GitHub CLI: `gh pr create --title "..." --body-file PR_BODY.md`.
+
+### Set up a repository
+
+```console
+preflight init                  # write a documented .preflight.toml
+preflight init --install-hook   # also install .git/hooks/pre-commit
+```
+
+Existing files are never overwritten unless you pass `--force`. The hook runs `preflight check` before every commit; `git commit --no-verify` skips it once.
+
+## Configuration
+
+Configuration is optional. preflight reads `.preflight.toml` in the repository root, or a `[tool.preflight]` table in `pyproject.toml`; the dedicated file wins if both exist.
+
+```toml
+# .preflight.toml
+ignore = ["vendor/", "*.min.js", "docs/generated/**"]
+disable = ["PF010"]
+max_file_size_kb = 1000
+
+[severity]
+PF006 = "info"
+PF005 = "error"
+```
+
+| Setting | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `ignore` | list of strings | `[]` | Gitignore-style globs, relative to the repository root. Matching files are not checked. |
+| `disable` | list of rule IDs | `[]` | Rules to switch off. |
+| `max_file_size_kb` | positive integer | `500` | Size limit for PF007. |
+| `[severity]` | table of rule ID = level | empty | Report a rule as `error`, `warning` or `info`. `info` never blocks. |
+
+An unknown setting, an unknown rule ID or a wrong type is an error with exit code 2, not a silently ignored typo.
+
+## Continuous integration
+
+### GitHub Actions with Code Scanning
+
+```yaml
+name: preflight
+on: pull_request
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the base branch is needed for --branch
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install git-preflight
+      - run: >
+          preflight check --branch "origin/${{ github.base_ref }}"
+          --format sarif --output preflight.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: preflight.sarif
+```
+
+The job fails when a blocking finding is reported, and the findings appear as annotations on the pull request.
+
+### pre-commit framework
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/uygarthecodemonster/git-preflight
+    rev: v0.1.0
+    hooks:
+      - id: preflight
+```
+
+## How it works
+
+[DESIGN.md](DESIGN.md) explains the diff parser, the secret detection and the trade-offs behind each decision. [CONTRIBUTING.md](CONTRIBUTING.md) covers the development setup and how tests handle fake secrets.
+
+## Known limits
+
+- Only text that the diff adds is checked. A secret that is already in the repository is not found; use a history scanner for that.
+- `--all` and `--unstaged` do not include untracked files. Stage a new file to have it checked.
+- A string or comment that starts on an earlier line is invisible from a single added line, so a debugger call inside a multi-line string is still reported.
+- Secret detection is pattern and entropy based. A password made of ordinary words, without a telling variable name, is not detected.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
