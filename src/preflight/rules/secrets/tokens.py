@@ -76,6 +76,18 @@ TOKEN_PATTERNS: tuple[TokenPattern, ...] = (
         r"\b(?P<secret>SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])",
     ),
     _pattern("Twilio API key", r"\b(?P<secret>SK[0-9a-f]{32})\b"),
+    # OpenAI keys embed the marker "T3BlbkFJ" (base64 of "OpenAI"), which
+    # separates them from the many other products that use an "sk-" prefix.
+    _pattern(
+        "OpenAI API key",
+        r"\b(?P<secret>sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}T3BlbkFJ[A-Za-z0-9_-]{20,})"
+        r"(?![A-Za-z0-9_-])",
+    ),
+    _pattern(
+        "Anthropic API key",
+        r"\b(?P<secret>sk-ant-[a-z]+\d{2}-[A-Za-z0-9_-]{80,})(?![A-Za-z0-9_-])",
+    ),
+    _pattern("Hugging Face token", r"\b(?P<secret>hf_[A-Za-z]{34})\b"),
     # PEM and OpenSSH private keys, and armoured PGP private key blocks. The
     # key material is on the following lines, so the header is enough.
     _pattern(

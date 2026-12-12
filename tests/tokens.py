@@ -86,3 +86,17 @@ def sendgrid_key(seed: str = "0") -> str:
 
 def twilio_key(seed: str = "0") -> str:
     return "SK" + pseudo_random(32, "0123456789abcdef", seed)
+
+
+def openai_key(seed: str = "0", prefix: str = "sk-proj-") -> str:
+    return (
+        prefix + pseudo_random(24, ALNUM, seed) + "T3BlbkFJ" + pseudo_random(24, ALNUM, seed + "b")
+    )
+
+
+def anthropic_key(seed: str = "0") -> str:
+    return "sk-ant-" + "api03-" + pseudo_random(95, ALNUM, seed)
+
+
+def hugging_face_token(seed: str = "0") -> str:
+    return "hf_" + pseudo_random(34, string.ascii_letters, seed)

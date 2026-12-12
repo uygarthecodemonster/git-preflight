@@ -212,3 +212,30 @@ class TestCloudServiceKeys:
 
     def test_upper_case_hex_is_not_a_twilio_key(self) -> None:
         assert _messages("sms.py", f'sid = "{tokens.twilio_key().upper()}"') == []
+
+
+class TestAiProviderKeys:
+    @pytest.mark.parametrize("prefix", ["sk-", "sk-proj-", "sk-svcacct-"])
+    def test_openai_key(self, prefix: str) -> None:
+        line = f'client = OpenAI(api_key="{tokens.openai_key(prefix=prefix)}")'
+        assert _messages("chat.py", line) == ["OpenAI API key detected"]
+
+    def test_anthropic_key(self) -> None:
+        (finding,) = _run(added_file(".env", [f"ANTHROPIC_API_KEY={tokens.anthropic_key()}"]))
+        assert finding.message == "Anthropic API key detected"
+        assert finding.snippet == "ANTHROPIC_API_KEY=sk-a****"
+
+    def test_hugging_face_token(self) -> None:
+        line = f"login(token='{tokens.hugging_face_token()}')"
+        assert _messages("train.py", line) == ["Hugging Face token detected"]
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "sk-this-is-just-a-css-class-name-with-many-parts",
+            "model = 'sk-learn-pipeline-with-a-long-descriptive-name'",
+            "hf_hub_download(repo_id, filename)",
+        ],
+    )
+    def test_lookalikes_are_not_keys(self, line: str) -> None:
+        assert _messages("train.py", line) == []
