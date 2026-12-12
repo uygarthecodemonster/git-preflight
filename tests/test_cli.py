@@ -177,7 +177,9 @@ class TestErrors:
         assert invoke("check", "--no-such-option")[0] == EXIT_ERROR
 
     def test_unknown_command_is_a_usage_error(self, in_repo: GitRepo) -> None:
-        assert invoke("frobnicate")[0] == EXIT_ERROR
+        code, output = invoke("frobnicate")
+        assert code == EXIT_ERROR
+        assert "frobnicate" in output
 
 
 class TestTopLevel:
@@ -188,6 +190,33 @@ class TestTopLevel:
         code, output = invoke("--help")
         assert code == EXIT_OK
         assert "check" in output
+        assert "without a command" in output
+
+
+class TestDefaultCommand:
+    def test_no_arguments_runs_check(self, in_repo: GitRepo) -> None:
+        stage_secret(in_repo)
+        assert invoke() == invoke("check")
+        assert invoke()[0] == EXIT_FINDINGS
+
+    def test_options_without_a_command_go_to_check(self, in_repo: GitRepo) -> None:
+        stage_todo(in_repo)
+        assert invoke("--strict")[0] == EXIT_FINDINGS
+        assert invoke("-q") == (EXIT_OK, "")
+        in_repo.write("notes.md", "<!-- TODO: finish -->\n<!-- FIXME: more -->\n")
+        assert "(unstaged changes)" in invoke("--unstaged")[1]
+
+    def test_option_values_are_passed_along(self, in_repo: GitRepo) -> None:
+        in_repo.write("notes.md", "plain\n")
+        in_repo.commit()
+        assert invoke("--branch", "main") == invoke("check", "--branch", "main")
+
+    def test_explicit_command_still_works(self, in_repo: GitRepo) -> None:
+        assert invoke("check", "--help")[0] == EXIT_OK
+
+    def test_help_for_the_group_is_not_redirected(self) -> None:
+        output = invoke("--help")[1]
+        assert "Usage: preflight [OPTIONS] COMMAND" in output
 
 
 class TestMain:

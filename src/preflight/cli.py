@@ -13,10 +13,11 @@ import os
 import sys
 import traceback
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import Annotated, Any, NoReturn
 
 import typer
 from rich.console import Console
+from typer.core import TyperGroup
 
 from preflight import __version__
 from preflight.config import ConfigError
@@ -29,12 +30,33 @@ EXIT_OK = 0
 EXIT_FINDINGS = 1
 EXIT_ERROR = 2
 DEBUG_VARIABLE = "PREFLIGHT_DEBUG"
+DEFAULT_COMMAND = "check"
+_ROOT_OPTIONS = frozenset({"--help", "--version"})
+
+
+class DefaultCommandGroup(TyperGroup):
+    """A command group that runs ``check`` when no command is named.
+
+    ``preflight``, ``preflight --all`` and ``preflight -q`` all mean the
+    corresponding ``preflight check`` invocation, which is what a git hook
+    or a developer in a hurry types.
+    """
+
+    # The context type is annotated loosely because typer bundles its own
+    # copy of click in recent releases and imports the real one in older ones.
+    def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
+        names_command = bool(args) and (args[0] in self.commands or args[0] in _ROOT_OPTIONS)
+        if not names_command:
+            args = [DEFAULT_COMMAND, *args]
+        return super().parse_args(ctx, args)
+
 
 app = typer.Typer(
     name="preflight",
+    cls=DefaultCommandGroup,
     help="Diff-aware checks for local Git changes, before you commit or open a pull request.",
+    epilog="Running preflight without a command is the same as running preflight check.",
     add_completion=False,
-    no_args_is_help=True,
     pretty_exceptions_enable=False,
 )
 
