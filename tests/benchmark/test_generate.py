@@ -122,3 +122,19 @@ def test_every_generator_runs_with_its_defaults() -> None:
     for name in GENERATORS:
         if name not in needs_arguments:
             assert render(f"%%{name}%%", "case")
+
+
+@pytest.mark.parametrize(
+    ("template", "shape"),
+    [
+        ("%%anthropic_key%%", r"sk-ant-api03-[A-Za-z0-9]{93}AA"),
+        ("%%openai_key%%", r"sk-proj-[A-Za-z0-9]{74}T3BlbkFJ[A-Za-z0-9]{74}"),
+    ],
+)
+def test_keys_have_the_shape_other_scanners_expect(template: str, shape: str) -> None:
+    """Stricter than preflight's own patterns, on purpose.
+
+    gitleaks matches these lengths exactly. A looser fake would be a secret
+    that only preflight can find, which would flatter it in the comparison.
+    """
+    assert re.fullmatch(shape, render(template, "seed"))

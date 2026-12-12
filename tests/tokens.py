@@ -91,13 +91,22 @@ def twilio_key(seed: str = "0") -> str:
 
 
 def openai_key(seed: str = "0", prefix: str = "sk-proj-") -> str:
+    # The two halves around the marker are 20 characters long in the original
+    # "sk-" keys and 74 in project and service account keys. Other scanners
+    # match those lengths exactly, so a key of another shape would be a case
+    # that only this project's looser pattern can find.
+    half = 20 if prefix == "sk-" else 74
     return (
-        prefix + pseudo_random(24, ALNUM, seed) + "T3BlbkFJ" + pseudo_random(24, ALNUM, seed + "b")
+        prefix
+        + pseudo_random(half, ALNUM, seed)
+        + "T3BlbkFJ"
+        + pseudo_random(half, ALNUM, seed + "b")
     )
 
 
 def anthropic_key(seed: str = "0") -> str:
-    return "sk-ant-" + "api03-" + pseudo_random(95, ALNUM, seed)
+    # Real keys carry 95 characters after the prefix and end in "AA".
+    return "sk-ant-" + "api03-" + pseudo_random(93, ALNUM, seed) + "AA"
 
 
 def hugging_face_token(seed: str = "0") -> str:

@@ -6,7 +6,7 @@ what these numbers can and cannot show.
 
 ## Setup
 
-- Dataset: 107 cases, 47 with a secret and 60 benign (fingerprint `d862aea22b2b`).
+- Dataset: 107 cases, 47 with a secret and 60 benign (fingerprint `dd4ebb12c34d`).
 - Every tool checks the same staged changes with its default rules, offline.
 - A case counts as flagged when a tool reports at least one secret in its file.
 - TP: secret flagged. FN: secret missed. FP: benign case flagged. TN: benign case left alone.
@@ -24,7 +24,7 @@ what these numbers can and cannot show.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | git-preflight (blocking findings) | 100.0% | 87.2% | 93.2% | 0.0% | 41 | 0 | 6 | 60 |
 | git-preflight (all findings) | 93.3% | 89.4% | 91.3% | 5.0% | 42 | 3 | 5 | 57 |
-| gitleaks | 97.1% | 72.3% | 82.9% | 1.7% | 34 | 1 | 13 | 59 |
+| gitleaks | 97.2% | 74.5% | 84.3% | 1.7% | 35 | 1 | 12 | 59 |
 | detect-secrets | 71.2% | 78.7% | 74.7% | 25.0% | 37 | 15 | 10 | 45 |
 
 ## By category
@@ -33,7 +33,7 @@ Secrets found, out of the cases in each category (higher is better):
 
 | Category | Cases | git-preflight (blocking findings) | git-preflight (all findings) | gitleaks | detect-secrets |
 | --- | --- | --- | --- | --- | --- |
-| provider-token | 23 | 23 | 23 | 22 | 20 |
+| provider-token | 23 | 23 | 23 | 23 | 20 |
 | private-key | 3 | 3 | 3 | 3 | 3 |
 | credential-in-url | 3 | 3 | 3 | 0 | 2 |
 | credential-assignment | 14 | 12 | 12 | 8 | 11 |
@@ -87,9 +87,8 @@ Benign cases flagged (3):
 
 ### gitleaks
 
-Secrets missed (13):
+Secrets missed (12):
 
-- `anthropic-key-typescript` (provider-token): Anthropic API key.
 - `postgres-url-password` (credential-in-url): Database password inside a connection URL.
 - `mongo-url-compose` (credential-in-url): MongoDB password inside a connection URL.
 - `redis-url-env` (credential-in-url): Redis password inside a URL with an empty user name.
