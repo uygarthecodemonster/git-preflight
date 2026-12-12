@@ -31,6 +31,13 @@ htmlcov/
 # Benchmark scratch output
 benchmark/.work/
 
+# Third-party benchmark datasets. They are downloaded outside the repository;
+# these entries are a second line of defence in case a copy ends up inside.
+# They hold credentials leaked in real projects and must never be committed.
+benchmark/external-data/
+CredData/
+SecretBench/
+
 # Editors and operating systems
 .idea/
 .vscode/
