@@ -38,3 +38,11 @@ def github_fine_grained_token(seed: str = "0") -> str:
     return (
         "github_pat_" + pseudo_random(22, ALNUM, seed) + "_" + pseudo_random(59, ALNUM, seed + "b")
     )
+
+
+def stripe_key(seed: str = "0", kind: str = "sk", mode: str = "live") -> str:
+    return f"{kind}_{mode}_" + pseudo_random(24, ALNUM, seed)
+
+
+def stripe_webhook_secret(seed: str = "0") -> str:
+    return "whsec_" + pseudo_random(32, ALNUM, seed)

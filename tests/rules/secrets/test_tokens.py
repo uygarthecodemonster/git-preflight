@@ -94,3 +94,26 @@ class TestGitHubTokens:
         assert _messages("ci.sh", f"T={token[:30]}") == []
         assert _messages("ci.sh", f"T=ghx_{token[4:]}") == []
         assert _messages("ci.sh", f"T=xghp_{token[4:]}") == []
+
+
+class TestStripeKeys:
+    @pytest.mark.parametrize(
+        ("kind", "mode"),
+        [("sk", "live"), ("sk", "test"), ("rk", "live"), ("rk", "test")],
+    )
+    def test_secret_and_restricted_keys(self, kind: str, mode: str) -> None:
+        key = tokens.stripe_key(kind=kind, mode=mode)
+        (finding,) = _run(added_file("billing.js", [f"const stripe = Stripe('{key}');"]))
+        assert finding.message == "Stripe API key detected"
+        assert finding.snippet == f"const stripe = Stripe('{kind}_{mode[0]}****');"
+
+    def test_webhook_secret(self) -> None:
+        line = f"STRIPE_WEBHOOK_SECRET={tokens.stripe_webhook_secret()}"
+        assert _messages(".env", line) == ["Stripe webhook secret detected"]
+
+    def test_publishable_key_is_not_a_secret(self) -> None:
+        publishable = "pk" + tokens.stripe_key()[2:]
+        assert _messages("billing.js", f"const key = '{publishable}';") == []
+
+    def test_short_key_is_not_a_secret(self) -> None:
+        assert _messages("billing.js", f"const key = '{tokens.stripe_key()[:20]}';") == []

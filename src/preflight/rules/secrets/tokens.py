@@ -45,6 +45,10 @@ TOKEN_PATTERNS: tuple[TokenPattern, ...] = (
         "GitHub fine-grained token",
         r"\b(?P<secret>github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59})\b",
     ),
+    # sk_ secret and rk_ restricted keys. Test-mode keys are reported too:
+    # they still grant API access to the account's test data.
+    _pattern("Stripe API key", r"\b(?P<secret>[sr]k_(?:live|test)_[A-Za-z0-9]{24,99})\b"),
+    _pattern("Stripe webhook secret", r"\b(?P<secret>whsec_[A-Za-z0-9]{32,})\b"),
 )
 
 
