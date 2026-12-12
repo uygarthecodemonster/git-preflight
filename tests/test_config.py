@@ -134,3 +134,66 @@ class TestInvalidConfig:
         path.write_bytes(b'ignore = ["\xff\xfe"]')
         with pytest.raises(ConfigError, match="invalid TOML"):
             load_config(tmp_path)
+
+
+PYPROJECT = """\
+[project]
+name = "demo"
+
+[tool.preflight]
+disable = ["PF006"]
+max_file_size_kb = 250
+
+[tool.preflight.severity]
+PF005 = "error"
+"""
+
+
+class TestPyproject:
+    def test_tool_table_is_read(self, tmp_path: Path) -> None:
+        path = _write(tmp_path, PYPROJECT, "pyproject.toml")
+        config = load_config(tmp_path)
+        assert config.disable == {"PF006"}
+        assert config.max_file_size_kb == 250
+        assert config.severity == {"PF005": Severity.ERROR}
+        assert config.source == path
+
+    def test_pyproject_without_the_table_gives_the_defaults(self, tmp_path: Path) -> None:
+        _write(tmp_path, '[project]\nname = "demo"\n', "pyproject.toml")
+        assert load_config(tmp_path) == Config()
+
+    def test_dedicated_file_wins_over_pyproject(self, tmp_path: Path) -> None:
+        _write(tmp_path, PYPROJECT, "pyproject.toml")
+        dedicated = _write(tmp_path, 'disable = ["PF005"]')
+        config = load_config(tmp_path)
+        assert config.disable == {"PF005"}
+        assert config.source == dedicated
+
+    def test_explicit_pyproject_path(self, tmp_path: Path) -> None:
+        elsewhere = tmp_path / "other"
+        elsewhere.mkdir()
+        path = _write(elsewhere, PYPROJECT, "pyproject.toml")
+        assert load_config(tmp_path, path).disable == {"PF006"}
+
+    def test_explicit_pyproject_without_the_table_gives_the_defaults(self, tmp_path: Path) -> None:
+        path = _write(tmp_path, '[project]\nname = "demo"\n', "pyproject.toml")
+        assert load_config(tmp_path, path) == Config(source=path)
+
+    @pytest.mark.parametrize(
+        ("text", "message"),
+        [
+            ("[tool]\npreflight = 3\n", "[tool.preflight] must be a table"),
+            ("[tool.preflight]\nignroe = []\n", "unknown setting 'ignroe'"),
+            ("[tool.preflight\n", "invalid TOML"),
+        ],
+    )
+    def test_invalid_table_is_reported(self, tmp_path: Path, text: str, message: str) -> None:
+        path = _write(tmp_path, text, "pyproject.toml")
+        with pytest.raises(ConfigError) as error:
+            load_config(tmp_path)
+        assert str(path) in str(error.value)
+        assert message in str(error.value)
+
+    def test_tool_that_is_not_a_table_is_ignored(self, tmp_path: Path) -> None:
+        _write(tmp_path, 'tool = "x"\n', "pyproject.toml")
+        assert load_config(tmp_path) == Config()

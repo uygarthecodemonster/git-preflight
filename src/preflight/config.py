@@ -13,6 +13,7 @@ from preflight.rules import rule_ids
 
 DEFAULT_MAX_FILE_SIZE_KB = 500
 CONFIG_FILE_NAME = ".preflight.toml"
+PYPROJECT_FILE_NAME = "pyproject.toml"
 _KNOWN_KEYS = frozenset({"ignore", "disable", "severity", "max_file_size_kb"})
 
 
@@ -47,21 +48,33 @@ def load_config(root: Path, explicit: Path | None = None) -> Config:
     """Load the configuration for the repository at ``root``.
 
     ``explicit`` is a path the user asked for and must exist. Without it,
-    ``.preflight.toml`` in ``root`` is used when present, and the defaults
-    apply otherwise.
+    the first of these wins: ``.preflight.toml`` in ``root``, then a
+    ``[tool.preflight]`` table in ``pyproject.toml``, then the defaults.
     """
     if explicit is not None:
         if not explicit.is_file():
             raise ConfigError(f"config file not found: {explicit}")
-        return _from_file(explicit)
-    candidate = root / CONFIG_FILE_NAME
-    if candidate.is_file():
-        return _from_file(candidate)
+        return _from_file(explicit) or Config(source=explicit)
+    for candidate in (root / CONFIG_FILE_NAME, root / PYPROJECT_FILE_NAME):
+        if candidate.is_file():
+            config = _from_file(candidate)
+            if config is not None:
+                return config
     return Config()
 
 
-def _from_file(path: Path) -> Config:
-    return parse_config(_read_toml(path), path)
+def _from_file(path: Path) -> Config | None:
+    """Load one file. ``None`` means a pyproject.toml without our table."""
+    data = _read_toml(path)
+    if path.name != PYPROJECT_FILE_NAME:
+        return parse_config(data, path)
+    tool = data.get("tool", {})
+    table = tool.get("preflight") if isinstance(tool, dict) else None
+    if table is None:
+        return None
+    if not isinstance(table, dict):
+        raise ConfigError(f"{path}: [tool.preflight] must be a table")
+    return parse_config(table, path)
 
 
 def _read_toml(path: Path) -> dict[str, Any]:
