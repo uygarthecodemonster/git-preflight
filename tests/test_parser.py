@@ -605,3 +605,50 @@ class TestQuotedPaths:
     def test_unterminated_quote_does_not_fail(self) -> None:
         (file,) = parse_diff('diff --git "a/broken\n')
         assert file.path == '"a/broken'
+
+
+class TestLineEndings:
+    def test_crlf_file_content_loses_its_carriage_return(self) -> None:
+        diff = (
+            "diff --git a/win.bat b/win.bat\n"
+            "--- a/win.bat\n"
+            "+++ b/win.bat\n"
+            "@@ -1,2 +1,3 @@\n"
+            " @echo off\r\n"
+            "+echo hello\r\n"
+            " pause\r\n"
+        )
+        (file,) = parse_diff(diff)
+        assert [line.content for line in file.hunks[0].lines] == [
+            "@echo off",
+            "echo hello",
+            "pause",
+        ]
+
+    def test_diff_converted_to_crlf_parses_like_the_original(self) -> None:
+        for fixture in (MODIFIED, MULTI_HUNK, ADDED, DELETED, RENAME_WITH_EDIT, BINARY_ADDED):
+            assert parse_diff(fixture.replace("\n", "\r\n")) == parse_diff(fixture)
+
+    def test_no_newline_marker_survives_crlf(self) -> None:
+        (file,) = parse_diff(NO_NEWLINE_BOTH_SIDES.replace("\n", "\r\n"))
+        assert [line.no_newline_at_eof for line in file.hunks[0].lines] == [True, True]
+
+    def test_carriage_return_inside_a_line_is_kept(self) -> None:
+        diff = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -0,0 +1 @@\n+one\rtwo\n"
+        (file,) = parse_diff(diff)
+        assert [line.content for line in file.added_lines] == ["one\rtwo"]
+
+    @pytest.mark.parametrize("separator", ["\x0b", "\x0c", "\x1c", "\x85", "\u2028", "\u2029"])
+    def test_unicode_line_separators_do_not_split_a_line(self, separator: str) -> None:
+        diff = (
+            "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n"
+            f"@@ -0,0 +1,2 @@\n+left{separator}right\n+next\n"
+        )
+        (file,) = parse_diff(diff)
+        assert [(line.new_lineno, line.content) for line in file.added_lines] == [
+            (1, f"left{separator}right"),
+            (2, "next"),
+        ]
+
+    def test_missing_final_newline_in_the_diff_itself(self) -> None:
+        assert parse_diff(MODIFIED.rstrip("\n")) == parse_diff(MODIFIED)

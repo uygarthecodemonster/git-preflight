@@ -406,11 +406,21 @@ def _split_git_header(rest: str) -> tuple[str | None, str | None]:
 
 
 def parse_diff(text: str) -> list[DiffFile]:
-    """Parse the output of ``git diff`` into structured files."""
+    """Parse the output of ``git diff`` into structured files.
+
+    Lines are split on ``\\n`` only. ``str.splitlines`` would also split on
+    form feeds, vertical tabs and Unicode separators, which are legal inside
+    a source line and would corrupt both content and line numbers.
+
+    One trailing ``\\r`` is dropped from every line. It is there either
+    because the file itself uses CRLF or because the diff travelled through
+    something that rewrote line endings, and in both cases it is part of the
+    line terminator rather than of the content.
+    """
     lines = text.split("\n")
     if lines and lines[-1] == "":
         lines.pop()
     parser = _Parser()
     for line in lines:
-        parser.feed(line)
+        parser.feed(line.removesuffix("\r"))
     return parser.finish()
