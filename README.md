@@ -175,6 +175,7 @@ An unknown setting, an unknown rule ID or a wrong type is an error with exit cod
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | git-preflight (blocking findings) | 100.0% | 87.2% | 93.2% | 0.0% | 41 | 0 | 6 | 60 |
 | git-preflight (all findings) | 93.3% | 89.4% | 91.3% | 5.0% | 42 | 3 | 5 | 57 |
+| gitleaks 8.30.1 | 97.2% | 74.5% | 84.3% | 1.7% | 35 | 1 | 12 | 59 |
 | detect-secrets 1.5.0 | 71.2% | 78.7% | 74.7% | 25.0% | 37 | 15 | 10 | 45 |
 
 "Blocking findings" are the errors that stop a commit. "All findings" adds the entropy warnings.
@@ -184,10 +185,10 @@ What the numbers say, including the parts that are not flattering:
 - preflight blocked 41 of the 47 secrets and none of the 60 benign cases.
 - It **missed six secrets**: a password in a PHP `define()` call, a password inside a .NET connection string, a bearer token in a `curl` header, `curl -u user:password`, a `Basic` authorization header, and a random key under a name that says nothing. The last one is reported as a warning; the other five are not reported at all.
 - Its warnings add three false alarms: a public JWKS, a Stripe publishable key and a reCAPTCHA site key.
+- gitleaks found 35 secrets and flagged one benign case (the reCAPTCHA site key). It **does better than preflight in two ways**: it finds the bearer token in the `curl` header, which preflight does not report at all, and its single false alarm is fewer than the three that preflight's warnings produce. What it misses that preflight blocks are the three passwords in connection URLs and several generated passwords under names like `password` or `SECRET_KEY`.
 - detect-secrets found 37 secrets and flagged 15 benign cases. It does better on one case: it reports the unnamed random key that preflight only warns about.
-- **gitleaks is not in the table.** The runner supports it, but it was not installed on the machine that produced these results. With gitleaks on `PATH` the same command adds its row.
 
-Read the results with their limits in mind. The dataset was written by the author of the rules, it is small and synthetic, the provider-token cases use the formats the rules were written for, and every tool runs with defaults (detect-secrets is normally used with an audited baseline, which removes repeat false positives). No rule was changed after the first run. [DESIGN.md](DESIGN.md#the-benchmark) describes how the dataset was built and in what order, and [benchmark/RESULTS.md](benchmark/RESULTS.md) lists every miss and every false alarm for each tool.
+Read the results with their limits in mind. The dataset was written by the author of the rules, it is small and synthetic, the provider-token cases use the formats the rules were written for, and every tool runs with defaults (detect-secrets is normally used with an audited baseline, which removes repeat false positives). No rule was changed after the first run. Two fake key formats in the dataset were corrected after gitleaks was added, because they were unfair to it. [DESIGN.md](DESIGN.md#the-benchmark) describes how the dataset was built and in what order, and [benchmark/RESULTS.md](benchmark/RESULTS.md) lists every miss and every false alarm for each tool.
 
 Reproduce it:
 
