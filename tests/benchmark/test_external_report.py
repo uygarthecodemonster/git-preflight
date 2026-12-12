@@ -14,6 +14,7 @@ from benchmark.external_report import (
     category_table,
     file_table,
     line_table,
+    location_table,
     render_external,
     split_table,
 )
@@ -79,6 +80,21 @@ def test_split_table_has_a_row_per_split_and_tool() -> None:
         cells = [cell.strip() for cell in line.strip("|").split("|")]
         if cells[1] == "alpha":
             assert int(cells[6]) == found[cells[0]]
+
+
+def test_location_table_separates_test_directories() -> None:
+    in_tests = LabelledFile(
+        path="data/aaaa0001/test/t.py", repo="aaaa0001", size=1, secrets=(Span(1, 1, ("Key",)),)
+    )
+    run = ExternalRun(
+        CredData(Path("unused"), (SOURCE, in_tests), 0, None, "x"), (ALPHA,), batches=1
+    )
+    rows = [
+        [cell.strip() for cell in line.strip("|").split("|")]
+        for line in location_table(run).splitlines()[2:]
+    ]
+    assert [row[:2] for row in rows] == [["test directories", "alpha"], ["elsewhere", "alpha"]]
+    assert [(row[6], row[7]) for row in rows] == [("0", "1"), ("1", "1")]
 
 
 def test_small_categories_are_left_out() -> None:

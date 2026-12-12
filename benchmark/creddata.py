@@ -68,6 +68,16 @@ class LabelledFile:
     def split(self) -> str:
         return split_of(self.repo)
 
+    @property
+    def in_tests(self) -> bool:
+        """True if the file came from a test directory of its project.
+
+        The dataset replaces directory names by the telling words found in
+        the original path, so ``data/<repo>/test/<id>.py`` was somewhere
+        under a path with "test" in it.
+        """
+        return "test" in self.path.split("/")[2:-1]
+
 
 @dataclass(frozen=True)
 class CredData:

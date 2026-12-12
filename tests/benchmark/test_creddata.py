@@ -13,6 +13,7 @@ from benchmark.creddata import (
     HELD_OUT,
     TUNING,
     CredDataError,
+    LabelledFile,
     Span,
     load_creddata,
     split_of,
@@ -178,3 +179,18 @@ def test_span_overlap() -> None:
     assert span.overlaps(6, 7)
     assert not span.overlaps(9, 12)
     assert not span.overlaps(1, 4)
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("data/aaaa0001/test/f.py", True),
+        ("data/aaaa0001/test/example/f.py", True),
+        ("data/aaaa0001/src/f.py", False),
+        ("data/aaaa0001/_/f.py", False),
+        ("data/aaaa0001/docs/test.py", False),
+        ("data/test/src/f.py", False),
+    ],
+)
+def test_files_from_test_directories(path: str, expected: bool) -> None:
+    assert LabelledFile(path=path, repo=path.split("/")[1], size=1).in_tests is expected

@@ -141,6 +141,18 @@ def split_table(run: ExternalRun) -> str:
     return table(["Split", "Tool", *_LINE_COLUMNS], rows)
 
 
+def location_table(run: ExternalRun) -> str:
+    groups = (
+        ("test directories", [file for file in run.dataset.files if file.in_tests]),
+        ("elsewhere", [file for file in run.dataset.files if not file.in_tests]),
+    )
+    rows = []
+    for label, files in groups:
+        for tool in run.ran:
+            rows.append(_line_row([label, tool.name], score_lines(files, tool.locations)))
+    return table(["Files from", "Tool", *_LINE_COLUMNS], rows)
+
+
 def _category_rows(files: Sequence[LabelledFile], tools: Sequence[ToolRun]) -> list[list[str]]:
     per_tool = [recall_by_category(files, tool.locations) for tool in tools]
     totals = {category: total for category, (_, total) in per_tool[0].items()}
@@ -177,6 +189,10 @@ def render_external(run: ExternalRun) -> str:
             "## By split\n\n"
             "The same line scores for the two splits. Repositories are assigned by their "
             "ID. Detection may be developed against the tuning split only.\n\n" + split_table(run),
+            "## By where the file came from\n\n"
+            "CredData's labelling rules count a credential in a test directory as real. "
+            "Tools that treat test paths differently score differently on the two "
+            "groups.\n\n" + location_table(run),
             "## Recall by category\n\n"
             "Share of the labelled credentials of each category that a tool found. The "
             "categories are CredData's and follow the rules of its companion scanner. A "
