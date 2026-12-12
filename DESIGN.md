@@ -261,12 +261,14 @@ This matters more than the numbers, so it is stated exactly.
 3. The first complete run produced the numbers that are published for preflight. **No rule, pattern, threshold or label was changed after seeing them.** The six secrets preflight misses are still missed.
 4. One thing was changed after the first run, and it concerns the competitor. detect-secrets verifies candidates online by default and drops those the provider rejects. All credentials in the dataset are synthetic, so it correctly dropped several and was scored as having missed them. It now runs with `--no-verify`. That moved it from 35 to 37 secrets found (recall 74.5% to 78.7%) and from 14 to 15 benign cases flagged (precision 71.4% to 71.2%).
 5. While the dataset file was being committed, preflight's own pre-commit check ran over the raw template file and reported template lines, for example an `api_key` assignment whose value is the template `%%random(32)%%`. Nothing was changed in response except that the file was added to this repository's ignore list. Those reports were about templates, not about the rendered cases the benchmark scores.
+6. gitleaks was added last. It was not installed when the first results were published, so it was first listed as skipped. Its first run, on the unchanged dataset, found 34 of 47 secrets and flagged one benign case.
+7. That run exposed an error in the dataset, which was then corrected. gitleaks missed the Anthropic key, and probing every token generator on its own showed that two of them did not produce the real shape: Anthropic keys end in `AA`, and OpenAI project keys have 74 characters on each side of their marker. The fakes had neither. preflight's patterns are looser and matched them anyway, so these were cases only preflight could get right. The generators now produce the real shapes and a test pins them. gitleaks went from 34 to 35 secrets found (recall 72.3% to 74.5%); the numbers of preflight and detect-secrets did not change. No label and no rule was touched.
 
 If a rule is tuned against these cases in the future, the change and the numbers before and after belong in this section.
 
 ### What the results do and do not show
 
-On this dataset preflight blocks 41 of 47 secrets and none of the 60 benign cases. detect-secrets 1.5.0 finds 37 secrets and flags 15 benign cases. The details, case by case, are in `benchmark/RESULTS.md`.
+On this dataset preflight blocks 41 of 47 secrets and none of the 60 benign cases. gitleaks 8.30.1 finds 35 secrets and flags one benign case. detect-secrets 1.5.0 finds 37 secrets and flags 15 benign cases. The details, case by case, are in `benchmark/RESULTS.md`.
 
 Reasons to read those numbers with care:
 
@@ -275,11 +277,11 @@ Reasons to read those numbers with care:
 - **The dataset is small.** With 47 secrets, one case is worth about two points of recall. Differences of a few points mean nothing.
 - **The content is synthetic and tidy.** Each case is a short file with one thing in it. Real diffs are larger and messier, and both false positives and misses are likelier there.
 - **Only defaults are measured.** detect-secrets is designed to be used with a baseline file that is audited once, after which its false positives stop recurring. The benchmark measures what a tool reports on first contact, which is where this project competes, but it is not how a team that has adopted detect-secrets experiences it.
-- **gitleaks was not measured.** The runner supports it, but it was not installed where the published results were produced, so there is no row for it. Run the benchmark with gitleaks on `PATH` to get one.
+- **The fakes are only as good as the author's knowledge of each format.** Step 7 above is one such error that was caught, and only because a second tool disagreed. Other generators may differ from real tokens in ways that no tool in this comparison notices.
 - **One version of each tool.** Results are tied to the versions in the results file.
 - **Diff-awareness is not measured at all.** Every tool sees only new content in this setup. The property that preflight ignores old problems in a touched file, which is the reason for its design, is covered by the test suite and not by these numbers.
 
-Where the other tool does better: detect-secrets finds the unnamed HMAC key (`hmac-key-unnamed-python`), which preflight reports only as a warning, so it is not among the findings that block. And the three false alarms that preflight's warnings produce (a public JWKS, a Stripe publishable key, a reCAPTCHA site key) show the limit of the entropy rule: a public identifier can be as random as a secret.
+Where the other tools do better: gitleaks finds the bearer token in a `curl` header (`curl-bearer-header`), which preflight does not report at all, and it flags one benign case where preflight's warnings flag three, so on precision it sits between preflight's two rows. detect-secrets finds the unnamed HMAC key (`hmac-key-unnamed-python`), which preflight reports only as a warning, so it is not among the findings that block. And the three false alarms that preflight's warnings produce (a public JWKS, a Stripe publishable key, a reCAPTCHA site key) show the limit of the entropy rule: a public identifier can be as random as a secret.
 
 ### What preflight misses, and why
 
