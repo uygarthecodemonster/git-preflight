@@ -187,7 +187,7 @@ class TestRunGitleaks:
     def test_older_releases_use_protect(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        findings = json.dumps([{"File": "c001/a.py"}])
+        findings = json.dumps([{"File": "c001/a.py", "StartLine": 1, "EndLine": 1}])
         calls = self.fake_gitleaks(monkeypatch, accepts="protect", findings=findings)
         result = run_gitleaks(tmp_path)
         assert result.flagged_paths == ("c001/a.py",)

@@ -25,6 +25,25 @@ SECRET_RULES = frozenset({"PF001", "PF002", "PF003"})
 _TIMEOUT_SECONDS = 300
 
 
+@dataclass(frozen=True, order=True)
+class Location:
+    """Where a tool reported a secret: a file and the lines the finding covers.
+
+    Paths use forward slashes on every platform. Only the position is kept,
+    never the text of the finding, so a result can be stored or printed
+    without repeating a credential.
+    """
+
+    path: str
+    line: int
+    end_line: int
+
+    @classmethod
+    def at(cls, path: str, line: int, end_line: int | None = None) -> Location:
+        last = line if end_line is None or end_line < line else end_line
+        return cls(path.replace("\\", "/").removeprefix("./"), line, last)
+
+
 @dataclass(frozen=True)
 class ToolResult:
     """What one tool reported, or why it did not run."""
@@ -34,6 +53,7 @@ class ToolResult:
     command: str = ""
     flagged_paths: tuple[str, ...] | None = None
     skipped: str | None = None
+    locations: tuple[Location, ...] = ()
 
     @property
     def ran(self) -> bool:
@@ -71,16 +91,27 @@ def _load_json(text: str, tool: str) -> Any:
 # --- git-preflight ---------------------------------------------------------
 
 
+def _preflight_secrets(text: str, *, blocking_only: bool) -> list[dict[str, Any]]:
+    report = _load_json(text, "preflight")
+    return [
+        finding
+        for finding in report["findings"]
+        if finding["rule_id"] in SECRET_RULES
+        and (finding["severity"] == "error" or not blocking_only)
+    ]
+
+
 def parse_preflight(text: str, *, blocking_only: bool) -> list[str]:
     """Paths with a secret finding in preflight's JSON report."""
-    report = _load_json(text, "preflight")
+    findings = _preflight_secrets(text, blocking_only=blocking_only)
+    return sorted({finding["path"] for finding in findings})
+
+
+def locate_preflight(text: str, *, blocking_only: bool) -> list[Location]:
+    """The file and line of every secret finding in preflight's JSON report."""
+    findings = _preflight_secrets(text, blocking_only=blocking_only)
     return sorted(
-        {
-            finding["path"]
-            for finding in report["findings"]
-            if finding["rule_id"] in SECRET_RULES
-            and (finding["severity"] == "error" or not blocking_only)
-        }
+        {Location.at(finding["path"], finding["line"]) for finding in findings if finding["line"]}
     )
 
 
@@ -100,6 +131,7 @@ def run_preflight(repo: Path, *, blocking_only: bool) -> ToolResult:
         version=importlib.metadata.version("git-preflight"),
         command="preflight check --format json",
         flagged_paths=tuple(parse_preflight(completed.stdout, blocking_only=blocking_only)),
+        locations=tuple(locate_preflight(completed.stdout, blocking_only=blocking_only)),
     )
 
 
@@ -110,6 +142,18 @@ def parse_detect_secrets(text: str) -> list[str]:
     """Paths with at least one finding in a detect-secrets baseline."""
     report = _load_json(text, "detect-secrets")
     return sorted(path for path, found in report.get("results", {}).items() if found)
+
+
+def locate_detect_secrets(text: str) -> list[Location]:
+    """The file and line of every finding in a detect-secrets baseline."""
+    report = _load_json(text, "detect-secrets")
+    return sorted(
+        {
+            Location.at(path, finding["line_number"])
+            for path, found in report.get("results", {}).items()
+            for finding in found
+        }
+    )
 
 
 def run_detect_secrets(repo: Path) -> ToolResult:
@@ -133,18 +177,33 @@ def run_detect_secrets(repo: Path) -> ToolResult:
         version=importlib.metadata.version("detect-secrets"),
         command="detect-secrets scan --no-verify",
         flagged_paths=tuple(parse_detect_secrets(completed.stdout)),
+        locations=tuple(locate_detect_secrets(completed.stdout)),
     )
 
 
 # --- gitleaks --------------------------------------------------------------
 
 
-def parse_gitleaks(text: str) -> list[str]:
-    """Paths with at least one finding in a gitleaks JSON report."""
+def _gitleaks_findings(text: str) -> list[dict[str, Any]]:
     report = _load_json(text or "[]", "gitleaks")
     if not isinstance(report, list):
         raise ToolFailure("gitleaks report is not a list of findings")
-    return sorted({finding["File"] for finding in report})
+    return report
+
+
+def parse_gitleaks(text: str) -> list[str]:
+    """Paths with at least one finding in a gitleaks JSON report."""
+    return sorted({finding["File"] for finding in _gitleaks_findings(text)})
+
+
+def locate_gitleaks(text: str) -> list[Location]:
+    """The file and lines of every finding in a gitleaks JSON report."""
+    return sorted(
+        {
+            Location.at(finding["File"], finding["StartLine"], finding.get("EndLine"))
+            for finding in _gitleaks_findings(text)
+        }
+    )
 
 
 def gitleaks_version(executable: str, repo: Path) -> str | None:
@@ -172,11 +231,13 @@ def run_gitleaks(repo: Path) -> ToolResult:
         for variant in variants:
             completed = _run([executable, *variant, *options], repo)
             if completed.returncode == 0 and report.is_file():
+                text = report.read_text(encoding="utf-8")
                 return ToolResult(
                     name=name,
                     version=gitleaks_version(executable, repo),
                     command=f"gitleaks {' '.join(variant)}",
-                    flagged_paths=tuple(parse_gitleaks(report.read_text(encoding="utf-8"))),
+                    flagged_paths=tuple(parse_gitleaks(text)),
+                    locations=tuple(locate_gitleaks(text)),
                 )
             errors.append(completed.stderr.strip().splitlines()[-1] if completed.stderr else "?")
     raise ToolFailure(f"gitleaks could not scan the staged changes: {'; '.join(errors)}")
