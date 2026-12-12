@@ -468,3 +468,60 @@ class TestModeChanges:
     def test_mode_is_unknown_without_any_mode_line(self) -> None:
         (file,) = parse_diff(PURE_RENAME)
         assert (file.old_mode, file.new_mode) == (None, None)
+
+
+NO_NEWLINE_BOTH_SIDES = """\
+diff --git a/VERSION b/VERSION
+index 1111111..2222222 100644
+--- a/VERSION
++++ b/VERSION
+@@ -1 +1 @@
+-1.0.0
+\\ No newline at end of file
++1.0.1
+\\ No newline at end of file
+"""
+
+NO_NEWLINE_FIXED = """\
+diff --git a/VERSION b/VERSION
+index 1111111..2222222 100644
+--- a/VERSION
++++ b/VERSION
+@@ -1 +1,2 @@
+-1.0.0
+\\ No newline at end of file
++1.0.1
++stable
+"""
+
+
+class TestNoNewlineAtEndOfFile:
+    def test_marker_is_not_a_content_line(self) -> None:
+        (file,) = parse_diff(NO_NEWLINE_BOTH_SIDES)
+        assert [(str(line.line_type), line.content) for line in file.hunks[0].lines] == [
+            ("removed", "1.0.0"),
+            ("added", "1.0.1"),
+        ]
+
+    def test_marker_flags_the_line_before_it(self) -> None:
+        (file,) = parse_diff(NO_NEWLINE_BOTH_SIDES)
+        assert [line.no_newline_at_eof for line in file.hunks[0].lines] == [True, True]
+
+    def test_marker_does_not_shift_line_numbers(self) -> None:
+        (file,) = parse_diff(NO_NEWLINE_FIXED)
+        removed, first, second = file.hunks[0].lines
+        assert removed.no_newline_at_eof
+        assert (first.new_lineno, first.no_newline_at_eof) == (1, False)
+        assert (second.new_lineno, second.no_newline_at_eof) == (2, False)
+
+    def test_marker_after_the_last_line_does_not_end_the_file(self) -> None:
+        first, second = parse_diff(NO_NEWLINE_BOTH_SIDES + MODIFIED)
+        assert first.hunks[0].lines[-1].no_newline_at_eof
+        assert second.path == "src/app.py"
+
+    def test_marker_between_hunks_belongs_to_the_earlier_hunk(self) -> None:
+        diff = NO_NEWLINE_BOTH_SIDES + "@@ -9 +9 @@\n-x\n+y\n"
+        (file,) = parse_diff(diff)
+        first, second = file.hunks
+        assert first.lines[-1].no_newline_at_eof
+        assert not any(line.no_newline_at_eof for line in second.lines)

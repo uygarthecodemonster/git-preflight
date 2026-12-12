@@ -7,7 +7,7 @@ matters because diff content can look exactly like diff syntax.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 
 from preflight.models import DiffFile, DiffHunk, DiffLine, FileStatus, LineType
@@ -26,6 +26,7 @@ _OLD_MODE = "old mode "
 _NEW_MODE = "new mode "
 _INDEX = "index "
 _BINARY_SUMMARY = "Binary files "
+_NO_NEWLINE_MARKER = "\\"
 _BINARY_PATCH = "GIT binary patch"
 _DEV_NULL = "/dev/null"
 # git's default prefixes plus the ones used by diff.mnemonicPrefix.
@@ -78,6 +79,11 @@ class _HunkBuilder:
             new_lineno = self.new_start + self.new_seen
             self.new_seen += 1
         self.lines.append(DiffLine(line_type, content, old_lineno, new_lineno))
+
+    def mark_no_newline(self) -> None:
+        """Apply a ``\\ No newline at end of file`` marker to the previous line."""
+        if self.lines:
+            self.lines[-1] = replace(self.lines[-1], no_newline_at_eof=True)
 
     def build(self) -> DiffHunk:
         return DiffHunk(
@@ -236,6 +242,11 @@ class _Parser:
         """
         assert self._hunk is not None
         marker = line[:1]
+        if marker == _NO_NEWLINE_MARKER:
+            # Not a content line: it annotates the line before it and does
+            # not count towards the hunk length.
+            self._hunk.mark_no_newline()
+            return True
         line_type = _BODY_MARKERS.get(marker)
         if self._hunk.is_complete or line_type is None:
             self._close_hunk()
