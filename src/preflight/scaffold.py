@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import shlex
+import sys
 from pathlib import Path
 
 from preflight.config import CONFIG_FILE_NAME, DEFAULT_MAX_FILE_SIZE_KB
+from preflight.git import hooks_dir
 from preflight.rules import all_rules
 
 _CONFIG_HEAD = f"""\
@@ -38,6 +41,25 @@ max_file_size_kb = {DEFAULT_MAX_FILE_SIZE_KB}
 """
 
 
+HOOK_NAME = "pre-commit"
+
+_HOOK_TEMPLATE = """\
+#!/bin/sh
+# Installed by git-preflight (preflight init --install-hook).
+# Checks the staged changes before each commit; a non-zero exit stops it.
+# To skip the check once: git commit --no-verify
+if command -v preflight >/dev/null 2>&1; then
+    exec preflight check
+fi
+if [ -x {python} ]; then
+    exec {python} -m preflight check
+fi
+echo "preflight: command not found; install git-preflight or remove this hook" >&2
+echo "preflight: to commit anyway, run: git commit --no-verify" >&2
+exit 1
+"""
+
+
 class ScaffoldError(Exception):
     """A file could not be created."""
 
@@ -65,3 +87,41 @@ def write_config(root: Path, *, force: bool = False) -> Path:
     except OSError as error:
         raise ScaffoldError(f"cannot write {path}: {error.strerror}") from error
     return path
+
+
+def hook_script(python: str | None = None) -> str:
+    """The pre-commit hook: a POSIX shell wrapper around ``preflight check``.
+
+    Git runs hooks through ``sh`` on every platform, Windows included. The
+    hook prefers ``preflight`` from ``PATH`` and falls back to the interpreter
+    that installed it, because a commit made from an editor or a GUI often
+    runs without the virtual environment on ``PATH``.
+    """
+    interpreter = Path(python or sys.executable).as_posix()
+    return _HOOK_TEMPLATE.format(python=shlex.quote(interpreter))
+
+
+def install_hook(
+    root: Path, *, force: bool = False, python: str | None = None
+) -> tuple[Path, bool]:
+    """Install the pre-commit hook for the repository at ``root``.
+
+    Returns the hook's path and whether it was written. An identical hook is
+    left alone. Any other existing hook is somebody's work and is only
+    replaced when ``force`` is set.
+    """
+    path = hooks_dir(root) / HOOK_NAME
+    script = hook_script(python)
+    try:
+        if path.exists():
+            if path.read_bytes() == script.encode("utf-8"):
+                return path, False
+            if not force:
+                raise ScaffoldError(f"{path} already exists; use --force to overwrite it")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # A carriage return after "#!/bin/sh" makes the hook unrunnable.
+        path.write_text(script, encoding="utf-8", newline="\n")
+        path.chmod(0o755)
+    except OSError as error:
+        raise ScaffoldError(f"cannot write {path}: {error.strerror}") from error
+    return path, True

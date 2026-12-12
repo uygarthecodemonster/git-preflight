@@ -22,7 +22,7 @@ from rich.console import Console
 from typer.core import TyperGroup
 
 from preflight import __version__
-from preflight.config import ConfigError
+from preflight.config import CONFIG_FILE_NAME, ConfigError
 from preflight.git import (
     DiffMode,
     DiffSource,
@@ -36,7 +36,7 @@ from preflight.report.json_report import render_json
 from preflight.report.sarif import render_sarif
 from preflight.report.terminal import render_terminal
 from preflight.runner import CheckResult, run_check
-from preflight.scaffold import ScaffoldError, write_config
+from preflight.scaffold import ScaffoldError, install_hook, write_config
 from preflight.summary import build_pr_summary
 
 EXIT_OK = 0
@@ -250,17 +250,36 @@ def _branch_source(root: Path, branch: str | None) -> DiffSource:
 
 @app.command()
 def init(
+    with_hook: Annotated[
+        bool,
+        typer.Option(
+            "--install-hook", help="Also install a pre-commit hook that runs 'preflight check'."
+        ),
+    ] = False,
     force: Annotated[
         bool, typer.Option("--force", help="Overwrite files that already exist.")
     ] = False,
 ) -> None:
-    """Write a documented .preflight.toml into the repository root."""
+    """Write a documented .preflight.toml into the repository root.
+
+    Existing files are never replaced without --force. With --install-hook
+    an existing config is kept as it is, so the hook can be added later.
+    """
     try:
         root = repo_root(Path.cwd())
-        path = write_config(root, force=force)
+        # The hook goes first: if it is refused, nothing has been written yet.
+        hook = install_hook(root, force=force) if with_hook else None
+        config = root / CONFIG_FILE_NAME
+        keep_config = with_hook and config.exists() and not force
+        if not keep_config:
+            write_config(root, force=force)
     except (GitError, ScaffoldError) as error:
         fail(error)
-    typer.echo(f"Wrote {path}")
+    typer.echo(f"{'Kept existing' if keep_config else 'Wrote'} {config}")
+    if hook is not None:
+        path, written = hook
+        state = "Installed" if written else "Already installed:"
+        typer.echo(f"{state} pre-commit hook {path}")
 
 
 def write_text(path: Path, text: str) -> None:

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import shlex
+import sys
 import tomllib
 from pathlib import Path
 
@@ -9,7 +12,15 @@ import pytest
 
 from preflight.config import CONFIG_FILE_NAME, Config, load_config, parse_config
 from preflight.rules import all_rules
-from preflight.scaffold import ScaffoldError, default_config_text, write_config
+from preflight.scaffold import (
+    HOOK_NAME,
+    ScaffoldError,
+    default_config_text,
+    hook_script,
+    install_hook,
+    write_config,
+)
+from tests.conftest import GitRepo
 
 
 class TestDefaultConfigText:
@@ -79,3 +90,84 @@ class TestWriteConfig:
     def test_unwritable_target_is_reported(self, tmp_path: Path) -> None:
         with pytest.raises(ScaffoldError, match="cannot write"):
             write_config(tmp_path / "missing")
+
+
+class TestHookScript:
+    def test_is_a_posix_shell_script(self) -> None:
+        script = hook_script()
+        assert script.startswith("#!/bin/sh\n")
+        assert "\r" not in script
+        assert script.endswith("exit 1\n")
+
+    def test_prefers_preflight_from_the_path(self) -> None:
+        script = hook_script("/usr/bin/python3")
+        assert script.index("exec preflight check") < script.index("-m preflight check")
+
+    def test_falls_back_to_the_installing_interpreter(self) -> None:
+        script = hook_script("/opt/venv/bin/python")
+        assert "if [ -x /opt/venv/bin/python ]; then" in script
+        assert "exec /opt/venv/bin/python -m preflight check" in script
+
+    def test_defaults_to_the_running_interpreter(self) -> None:
+        assert Path(sys.executable).as_posix() in hook_script()
+
+    @pytest.mark.skipif(os.name != "nt", reason="backslash is a path separator only on Windows")
+    def test_windows_path_is_written_with_forward_slashes(self) -> None:
+        script = hook_script(r"C:\Tools\venv\Scripts\python.exe")
+        assert "exec C:/Tools/venv/Scripts/python.exe -m preflight check" in script
+        assert "\\" not in script
+
+    def test_path_with_spaces_and_quotes_is_shell_quoted(self) -> None:
+        script = hook_script("/home/o'neil/my venv/bin/python")
+        quoted = shlex.quote("/home/o'neil/my venv/bin/python")
+        assert f"if [ -x {quoted} ]; then" in script
+        assert f"exec {quoted} -m preflight check" in script
+
+    def test_says_how_to_skip_it(self) -> None:
+        assert "git commit --no-verify" in hook_script()
+
+
+class TestInstallHook:
+    def test_writes_an_executable_hook(self, repo: GitRepo) -> None:
+        path, written = install_hook(repo.root)
+        assert written
+        assert path.resolve() == (repo.root / ".git" / "hooks" / HOOK_NAME).resolve()
+        assert path.read_bytes() == hook_script().encode("utf-8")
+        if os.name != "nt":
+            assert path.stat().st_mode & 0o111 == 0o111
+
+    def test_installing_twice_changes_nothing(self, repo: GitRepo) -> None:
+        install_hook(repo.root)
+        path, written = install_hook(repo.root)
+        assert not written
+        assert path.read_bytes() == hook_script().encode("utf-8")
+
+    def test_refuses_to_replace_a_foreign_hook(self, repo: GitRepo) -> None:
+        existing = repo.write(f".git/hooks/{HOOK_NAME}", "#!/bin/sh\nmake lint\n")
+        with pytest.raises(ScaffoldError, match="already exists; use --force"):
+            install_hook(repo.root)
+        assert existing.read_text(encoding="utf-8") == "#!/bin/sh\nmake lint\n"
+
+    def test_refuses_to_replace_a_hook_from_another_interpreter(self, repo: GitRepo) -> None:
+        install_hook(repo.root, python="/somewhere/else/python")
+        with pytest.raises(ScaffoldError, match="already exists"):
+            install_hook(repo.root)
+
+    def test_force_replaces_an_existing_hook(self, repo: GitRepo) -> None:
+        existing = repo.write(f".git/hooks/{HOOK_NAME}", "#!/bin/sh\nmake lint\n")
+        path, written = install_hook(repo.root, force=True)
+        assert written
+        assert path.resolve() == existing.resolve()
+        assert existing.read_bytes() == hook_script().encode("utf-8")
+
+    def test_honours_a_custom_hooks_path(self, repo: GitRepo) -> None:
+        repo.git("config", "core.hooksPath", ".githooks")
+        path, _ = install_hook(repo.root)
+        assert path.resolve() == (repo.root / ".githooks" / HOOK_NAME).resolve()
+        assert path.is_file()
+
+    def test_unwritable_location_is_reported(self, repo: GitRepo) -> None:
+        repo.write("blocker", "a file where a directory is needed\n")
+        repo.git("config", "core.hooksPath", "blocker/hooks")
+        with pytest.raises(ScaffoldError, match="cannot write"):
+            install_hook(repo.root)
