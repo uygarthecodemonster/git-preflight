@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from preflight.rules.base import LineRule, Rule, RuleContext
 from preflight.rules.conflicts import MergeConflictRule
-from preflight.rules.debug import DebuggerRule
+from preflight.rules.debug import DebuggerRule, DebugPrintRule
 
-RULE_CLASSES: tuple[type[Rule], ...] = (DebuggerRule, MergeConflictRule)
+RULE_CLASSES: tuple[type[Rule], ...] = (DebuggerRule, DebugPrintRule, MergeConflictRule)
 
 __all__ = ["RULE_CLASSES", "LineRule", "Rule", "RuleContext", "all_rules", "rule_ids"]
 

@@ -1,4 +1,4 @@
-"""PF004: debugger statements left in added code."""
+"""PF004 and PF005: debugger statements and debug prints left in added code."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ class _Language:
     extensions: tuple[str, ...]
     comments: tuple[str, ...]
     debuggers: tuple[str, ...] = ()
+    prints: tuple[str, ...] = ()
 
 
 _LANGUAGES = (
@@ -34,26 +35,56 @@ _LANGUAGES = (
             r"^\s*import\s+(?:i?pdb|pudb)\b",
             r"^\s*from\s+(?:i?pdb|pudb)\s+import\b",
         ),
+        prints=(r"(?<![\w.])p?print\s*\(",),
     ),
     _Language(
         extensions=(".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte"),
         comments=_C_STYLE_COMMENTS,
         debuggers=(r"(?:^|[;{}\s])debugger\s*(?:;|$)",),
+        prints=(r"\bconsole\.(?:log|debug|info|trace|dir|table)\s*\(",),
     ),
     _Language(
         extensions=(".rb",),
         comments=("#",),
         debuggers=(r"\bbinding\.(?:pry|irb|break)\b", r"^\s*(?:byebug|debugger)\s*$"),
+        prints=(r"^\s*(?:puts|pp)(?=\s+\S)",),
     ),
     _Language(
         extensions=(".go",),
         comments=_C_STYLE_COMMENTS,
         debuggers=(r"\bruntime\.Breakpoint\s*\(",),
+        prints=(r"\bfmt\.Print(?:ln|f)?\s*\(",),
     ),
     _Language(
         extensions=(".php",),
         comments=("#", *_C_STYLE_COMMENTS),
         debuggers=(r"\bxdebug_break\s*\(",),
+        prints=(r"(?<![\w.>:$])(?:var_dump|print_r|dd|dump)\s*\(",),
+    ),
+    _Language(
+        extensions=(".java",),
+        comments=_C_STYLE_COMMENTS,
+        prints=(r"\bSystem\.(?:out|err)\.print(?:ln|f)?\s*\(", r"\.printStackTrace\s*\("),
+    ),
+    _Language(
+        extensions=(".kt", ".kts"),
+        comments=_C_STYLE_COMMENTS,
+        prints=(r"(?<![\w.])println\s*\(",),
+    ),
+    _Language(
+        extensions=(".rs",),
+        comments=_C_STYLE_COMMENTS,
+        prints=(r"\b(?:dbg|println|eprintln)!\s*\(",),
+    ),
+    _Language(
+        extensions=(".cs",),
+        comments=_C_STYLE_COMMENTS,
+        prints=(r"\b(?:Console|Debug)\.Write(?:Line)?\s*\(",),
+    ),
+    _Language(
+        extensions=(".swift", ".dart"),
+        comments=_C_STYLE_COMMENTS,
+        prints=(r"(?<![\w.])(?:print|debugPrint|NSLog)\s*\(",),
     ),
 )
 
@@ -107,3 +138,15 @@ class DebuggerRule(_LeftoverRule):
     fix = "Remove the debugger statement before committing."
     label = "Debugger statement"
     patterns = _patterns("debuggers")
+
+
+class DebugPrintRule(_LeftoverRule):
+    """Warns about output calls that are usually temporary."""
+
+    id = "PF005"
+    name = "debug-print"
+    description = "An added line prints debugging output."
+    default_severity = Severity.WARNING
+    fix = "Remove the call, or use the project's logger if the output should stay."
+    label = "Debug output"
+    patterns = _patterns("prints")
