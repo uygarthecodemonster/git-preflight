@@ -4,8 +4,19 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
+from typing import Protocol
 
 from benchmark.dataset import Case
+
+
+class Labelled(Protocol):
+    """Anything with an ID and a ground truth: a synthetic case or a dataset file."""
+
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def is_secret(self) -> bool: ...
 
 
 @dataclass(frozen=True)
@@ -55,7 +66,7 @@ class Score:
         return self.false_positives / benign if benign else None
 
 
-def score(cases: Iterable[Case], flagged: Collection[str]) -> Score:
+def score(cases: Iterable[Labelled], flagged: Collection[str]) -> Score:
     """Compare the case IDs a tool flagged with the ground truth."""
     counts = {"tp": 0, "fp": 0, "tn": 0, "fn": 0}
     for case in cases:

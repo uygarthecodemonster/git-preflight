@@ -10,8 +10,9 @@ differently from ordinary source files.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from benchmark.dataset import Case
@@ -95,6 +96,26 @@ def _materialise(cases: Sequence[Case], root: Path) -> dict[str, str]:
         _write(root, f"{case_directory(index)}/{case.path}", case.content)
     _git(root, "add", "-A")
     return directories
+
+
+def stage_copies(root: Path, files: Iterable[tuple[str, Path]]) -> None:
+    """Create a repository in ``root`` with a copy of each file staged as new.
+
+    ``files`` pairs the path a file gets in the repository with where to copy
+    it from. Bytes are copied untouched, so line numbers stay those of the
+    source. Nothing is committed: to every tool this is one change that adds
+    all the files.
+    """
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        _git(root, "init", "-q", "-b", "main")
+        for relative, source in files:
+            target = root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+    except OSError as error:
+        raise WorkspaceError(f"cannot set up {root}: {error.strerror}") from error
+    _git(root, "add", "-A")
 
 
 def cases_for_paths(paths: Sequence[str], directories: dict[str, str]) -> set[str]:

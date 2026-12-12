@@ -1,0 +1,210 @@
+"""Tests for the batch runner, on a tiny stand-in for the external dataset."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from benchmark.creddata import CredData, LabelledFile, load_creddata
+from benchmark.external import TOOL_NAMES, ToolRun, make_batches, run_external, scan
+from benchmark.tools import (
+    PREFLIGHT_ALL,
+    PREFLIGHT_BLOCKING,
+    Location,
+    ToolFailure,
+    ToolResult,
+    run_preflight_views,
+)
+from benchmark.workspace import WorkspaceError, stage_copies
+from tests import tokens
+from tests.benchmark.test_creddata import row, write_dataset
+
+
+def labelled(path: str, size: int) -> LabelledFile:
+    return LabelledFile(path=path, repo=path.split("/")[1], size=size)
+
+
+class TestMakeBatches:
+    FILES = (labelled("data/r/a", 40), labelled("data/r/b", 40), labelled("data/r/c", 40))
+
+    def test_consecutive_files_fill_a_batch(self) -> None:
+        batches = make_batches(self.FILES, limit=100)
+        assert [[file.path for file in batch] for batch in batches] == [
+            ["data/r/a", "data/r/b"],
+            ["data/r/c"],
+        ]
+
+    def test_everything_fits_in_one_batch(self) -> None:
+        assert make_batches(self.FILES, limit=120) == [self.FILES]
+
+    def test_a_file_over_the_limit_gets_its_own_batch(self) -> None:
+        files = (labelled("data/r/a", 10), labelled("data/r/big", 500), labelled("data/r/c", 10))
+        assert [len(batch) for batch in make_batches(files, limit=100)] == [1, 1, 1]
+
+    def test_no_files(self) -> None:
+        assert make_batches((), limit=100) == []
+
+
+@pytest.fixture
+def dataset(tmp_path: Path) -> CredData:
+    token_line = f'KEY = "{tokens.github_token()}"'
+    root = write_dataset(
+        tmp_path / "CredData",
+        {
+            "aaaa0001": [
+                row("data/aaaa0001/src/f1.py", 3, 3, "T", "Token"),
+                row("data/aaaa0001/src/f2.py", 1, 1, "F", "Key"),
+            ],
+            "bbbb0002": [row("data/bbbb0002/_/f3.md", 2, 2, "X", "Password")],
+        },
+        {
+            "data/aaaa0001/src/f1.py": f"# settings\r\nNAME = 1\r\n{token_line}\r\n",
+            "data/aaaa0001/src/f2.py": "key = load()\n",
+            "data/bbbb0002/_/f3.md": "# Notes\npassword: <your password>\n",
+        },
+    )
+    return load_creddata(root)
+
+
+class TestStageCopies:
+    def test_files_are_staged_as_new_with_their_bytes_untouched(
+        self, dataset: CredData, tmp_path: Path
+    ) -> None:
+        target = tmp_path / "staged"
+        source = dataset.root / "data" / "aaaa0001" / "src" / "f1.py"
+        stage_copies(target, [("data/aaaa0001/src/f1.py", source)])
+        copy = target / "data" / "aaaa0001" / "src" / "f1.py"
+        assert copy.read_bytes() == source.read_bytes()
+        assert b"\r\n" in copy.read_bytes()
+        (blocking, _) = run_preflight_views(target)
+        assert blocking.locations == (Location("data/aaaa0001/src/f1.py", 3, 3),)
+
+    def test_a_missing_source_is_a_workspace_error(self, tmp_path: Path) -> None:
+        with pytest.raises(WorkspaceError, match="cannot set up"):
+            stage_copies(tmp_path / "staged", [("a.py", tmp_path / "absent.py")])
+
+
+def test_both_preflight_views_come_from_one_run(dataset: CredData, tmp_path: Path) -> None:
+    target = tmp_path / "staged"
+    stage_copies(
+        target,
+        [(file.path, dataset.root.joinpath(*file.path.split("/"))) for file in dataset.files],
+    )
+    blocking, everything = run_preflight_views(target)
+    assert (blocking.name, everything.name) == (PREFLIGHT_BLOCKING, PREFLIGHT_ALL)
+    assert set(blocking.locations) <= set(everything.locations)
+    assert blocking.flagged_paths == ("data/aaaa0001/src/f1.py",)
+
+
+class TestRunExternal:
+    def test_each_batch_is_staged_and_scanned(self, dataset: CredData) -> None:
+        seen: list[list[str]] = []
+
+        def scanner(repo: Path) -> list[ToolResult]:
+            files = sorted(
+                path.relative_to(repo).as_posix()
+                for path in repo.rglob("*")
+                if path.is_file() and ".git" not in path.parts
+            )
+            seen.append(files)
+            found = tuple(Location.at(path, 1) for path in files)
+            return [
+                ToolResult(
+                    "fake", version="1", command="fake scan", flagged_paths=(), locations=found
+                )
+            ]
+
+        result = run_external(dataset, limit=1, scanner=scanner)
+        assert result.batches == 3
+        assert sorted(seen) == [[file.path] for file in dataset.files]
+        (tool,) = result.ran
+        assert tool.name == "fake"
+        assert tool.version == "1"
+        assert tool.locations == {Location.at(file.path, 1) for file in dataset.files}
+        assert tool.failed_batches == 0
+
+    def test_progress_is_reported_per_batch(self, dataset: CredData) -> None:
+        steps: list[tuple[int, int]] = []
+        run_external(
+            dataset,
+            limit=1,
+            scanner=lambda repo: [],
+            progress=lambda done, total: steps.append((done, total)),
+        )
+        assert steps == [(1, 3), (2, 3), (3, 3)]
+
+    def test_parallel_batches_give_the_same_result(self, dataset: CredData) -> None:
+        def scanner(repo: Path) -> list[ToolResult]:
+            files = list(repo.rglob("*.py"))
+            found = tuple(Location.at(path.relative_to(repo).as_posix(), 2) for path in files)
+            return [ToolResult("fake", flagged_paths=(), locations=found)]
+
+        serial = run_external(dataset, limit=1, scanner=scanner)
+        parallel = run_external(dataset, limit=1, jobs=3, scanner=scanner)
+        assert serial.tools == parallel.tools
+
+    def test_a_tool_that_is_not_installed_is_skipped(self, dataset: CredData) -> None:
+        result = run_external(
+            dataset, scanner=lambda repo: [ToolResult("gitleaks", skipped="not installed")]
+        )
+        gitleaks = next(tool for tool in result.tools if tool.name == "gitleaks")
+        assert not gitleaks.ran
+        assert gitleaks.skipped == "not installed"
+        assert gitleaks not in result.ran
+
+    def test_a_batch_that_fails_is_counted_not_hidden(self, dataset: CredData) -> None:
+        calls = iter(range(10))
+
+        def scanner(repo: Path) -> list[ToolResult]:
+            if next(calls) == 0:
+                return [ToolResult("fake", skipped="failed: timed out")]
+            return [ToolResult("fake", flagged_paths=(), locations=(Location.at("x", 1),))]
+
+        result = run_external(dataset, limit=1, scanner=scanner)
+        tool = next(tool for tool in result.tools if tool.name == "fake")
+        assert tool.ran
+        assert tool.failed_batches == 1
+        assert tool.failure == "failed: timed out"
+
+    def test_a_tool_that_fails_every_batch_did_not_run(self, dataset: CredData) -> None:
+        result = run_external(
+            dataset, limit=1, scanner=lambda repo: [ToolResult("fake", skipped="failed: boom")]
+        )
+        (tool,) = (tool for tool in result.tools if tool.name == "fake")
+        assert tool == ToolRun("fake", skipped="failed: boom", failed_batches=3)
+
+    def test_every_known_tool_has_an_entry_even_without_results(self, dataset: CredData) -> None:
+        result = run_external(dataset, scanner=lambda repo: [])
+        assert [tool.name for tool in result.tools] == list(TOOL_NAMES)
+        assert result.ran == ()
+
+
+class TestScan:
+    def test_real_tools_on_the_stand_in(self, dataset: CredData) -> None:
+        result = run_external(dataset)
+        blocking = next(tool for tool in result.tools if tool.name == PREFLIGHT_BLOCKING)
+        assert blocking.locations == {Location("data/aaaa0001/src/f1.py", 3, 3)}
+        assert [tool.name for tool in result.tools] == list(TOOL_NAMES)
+
+    def test_a_failing_tool_does_not_stop_the_others(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def broken(repo: Path) -> tuple[ToolResult, ToolResult]:
+            raise ToolFailure("boom")
+
+        monkeypatch.setattr("benchmark.external.run_preflight_views", broken)
+        monkeypatch.setattr(
+            "benchmark.external.run_gitleaks", lambda repo: ToolResult("gitleaks", flagged_paths=())
+        )
+        monkeypatch.setattr(
+            "benchmark.external.run_detect_secrets",
+            lambda repo: ToolResult("detect-secrets", skipped="not installed"),
+        )
+        results = scan(tmp_path)
+        assert [(result.name, result.skipped) for result in results] == [
+            (PREFLIGHT_BLOCKING, "failed: boom"),
+            (PREFLIGHT_ALL, "failed: boom"),
+            ("gitleaks", None),
+            ("detect-secrets", "not installed"),
+        ]

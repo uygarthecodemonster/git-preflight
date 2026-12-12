@@ -115,23 +115,47 @@ def locate_preflight(text: str, *, blocking_only: bool) -> list[Location]:
     )
 
 
+PREFLIGHT_BLOCKING = "git-preflight (blocking findings)"
+PREFLIGHT_ALL = "git-preflight (all findings)"
+
+
+def _preflight_report(repo: Path) -> str:
+    command = [sys.executable, "-m", "preflight", "check", "--format", "json"]
+    completed = _run(command, repo)
+    if completed.returncode not in (0, 1):
+        raise ToolFailure(f"preflight exited with {completed.returncode}: {completed.stderr}")
+    return completed.stdout
+
+
+def _preflight_result(report: str, *, blocking_only: bool) -> ToolResult:
+    return ToolResult(
+        name=PREFLIGHT_BLOCKING if blocking_only else PREFLIGHT_ALL,
+        version=importlib.metadata.version("git-preflight"),
+        command="preflight check --format json",
+        flagged_paths=tuple(parse_preflight(report, blocking_only=blocking_only)),
+        locations=tuple(locate_preflight(report, blocking_only=blocking_only)),
+    )
+
+
 def run_preflight(repo: Path, *, blocking_only: bool) -> ToolResult:
     """``preflight check`` on the staged changes.
 
     With ``blocking_only`` only findings that stop a commit are counted,
     which is what a developer experiences. Without it, warnings count too.
     """
-    name = "git-preflight (blocking findings)" if blocking_only else "git-preflight (all findings)"
-    command = [sys.executable, "-m", "preflight", "check", "--format", "json"]
-    completed = _run(command, repo)
-    if completed.returncode not in (0, 1):
-        raise ToolFailure(f"preflight exited with {completed.returncode}: {completed.stderr}")
-    return ToolResult(
-        name=name,
-        version=importlib.metadata.version("git-preflight"),
-        command="preflight check --format json",
-        flagged_paths=tuple(parse_preflight(completed.stdout, blocking_only=blocking_only)),
-        locations=tuple(locate_preflight(completed.stdout, blocking_only=blocking_only)),
+    return _preflight_result(_preflight_report(repo), blocking_only=blocking_only)
+
+
+def run_preflight_views(repo: Path) -> tuple[ToolResult, ToolResult]:
+    """Both views of one preflight run: blocking findings, then all findings.
+
+    The two differ only in which findings of the same report are counted, so
+    a large change does not have to be checked twice.
+    """
+    report = _preflight_report(repo)
+    return (
+        _preflight_result(report, blocking_only=True),
+        _preflight_result(report, blocking_only=False),
     )
 
 
@@ -248,14 +272,8 @@ def run_gitleaks(repo: Path) -> ToolResult:
 Runner = Callable[[Path], ToolResult]
 
 RUNNERS: tuple[tuple[str, Runner], ...] = (
-    (
-        "git-preflight (blocking findings)",
-        lambda repo: run_preflight(repo, blocking_only=True),
-    ),
-    (
-        "git-preflight (all findings)",
-        lambda repo: run_preflight(repo, blocking_only=False),
-    ),
+    (PREFLIGHT_BLOCKING, lambda repo: run_preflight(repo, blocking_only=True)),
+    (PREFLIGHT_ALL, lambda repo: run_preflight(repo, blocking_only=False)),
     ("gitleaks", run_gitleaks),
     ("detect-secrets", run_detect_secrets),
 )
