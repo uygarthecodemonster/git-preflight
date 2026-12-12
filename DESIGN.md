@@ -305,6 +305,118 @@ python -m benchmark --write    # regenerate benchmark/RESULTS.md
 
 A test compares preflight's rows in `benchmark/RESULTS.md` with a fresh run and fails when they differ, so a change to a rule or to the dataset cannot be merged with stale results.
 
+## The external benchmark: CredData
+
+The synthetic benchmark has one weakness that no amount of care removes: the author of the rules chose its cases. So the same tools are also measured on a dataset this project had no part in. The results are in [benchmark/RESULTS-CREDDATA.md](benchmark/RESULTS-CREDDATA.md). They are much less favourable to preflight, and this section explains how they were produced and how to read them.
+
+### The datasets that were considered
+
+| Dataset | Licence and access | Used |
+| --- | --- | --- |
+| [CredData](https://github.com/Samsung/CredData) (J. Yun et al., Samsung, 2021) | The repository, with its labels and scripts, is under Apache-2.0. Each file of the dataset stays under the licence of the project it came from; the projects were filtered by licence when the dataset was built. Anyone can generate it with the `download_data.py` script, which fetches 337 repositories at pinned commits. | Yes |
+| [SecretBench](https://github.com/setu1421/SecretBench) (S. K. Basak et al., MSR 2023) | The repository is under MIT, but it holds no data. The 97,479 labelled candidates and the files are in Google BigQuery and Cloud Storage. Access is given by the authors, by email address, after a data protection agreement is signed with them. | No |
+
+Using SecretBench takes three things that only a person can do: write to the authors named in its README, sign their agreement, and have a Google Cloud account for the queries and downloads. Its comparative study is still cited below, because it is the best published measurement of gitleaks.
+
+### What CredData is
+
+Files from public GitHub repositories in which several scanners reported something, with every reported line reviewed by a person and labelled: `T` for a line that looks like a real credential, `F` for a false positive, `X` for a test value, an example or a placeholder. The revision used here has 68,100 labelled rows in 11,030 files, 15,757 of them `T`.
+
+The credentials are leaks from real projects. When the dataset is generated, the script replaces each labelled value by a look-alike of the same shape and scrambles file and directory names. The files otherwise keep their content. For that reason nothing of the dataset is in this repository, and it never may be:
+
+- The dataset is generated outside the repository, and the benchmark takes its location as an argument.
+- `.gitignore` lists the usual directory names anyway, in case a copy ends up inside.
+- The benchmark keeps only the position of each finding: file, line, tool. It never stores or prints matched text.
+- The results file holds counts and rates. A test fails if a dataset path or a token-shaped string appears in it.
+
+### The conversion
+
+Each labelled file becomes a "new file added" change. The file is copied, byte for byte, into a throwaway repository under its dataset path and staged, nothing is committed, and each tool checks what is staged with the commands of the synthetic benchmark. Line numbers in a finding are therefore the line numbers the labels use. A test checks that all three tools number lines the same way.
+
+The dataset is about one gigabyte, so the files are staged in 130 batches of up to 8 MB. Each batch is one staged change.
+
+Two scores are computed from the same findings:
+
+- **By file**, which is the scoring of the synthetic benchmark. A file is a secret case if it has at least one line labelled `T`, and it is flagged if a tool reports at least one secret in it.
+- **By line**, which is how CredData's maintainers count. A labelled credential is found when a report touches its line range. A report is true when it touches a labelled credential. Rows that label two values on the same line count once, so there are 15,270 labelled credentials.
+
+`F` and `X` both count as "not a credential", as in CredData's own benchmark.
+
+### Limits of the conversion and of the comparison
+
+- **Recall is measured against what other scanners found.** The labels were made by reviewing the reports of a set of scanners that included gitleaks and detect-secrets and did not include preflight. A credential that none of them reported has no label. This favours the tools that helped build the dataset, and it cannot be corrected from the outside.
+- **A report on an unlabelled line is ambiguous.** It may be a false positive, or a real credential nobody labelled. Precision counts it as wrong. The results file also gives precision on labelled lines only, and both numbers of reports, so the size of the assumption is visible: 111 of preflight's 3,079 blocking reports are on unlabelled lines, 235 of gitleaks's 8,326, and 6,879 of detect-secrets's 14,213.
+- **One repository dominates.** It holds 5,161 of the 15,270 labelled credentials, nearly all in test directories. The overall figures mostly say how a tool does on that one project. The results file repeats the line scores without it.
+- **The labels follow the rules of CredData's companion scanner.** The categories are that scanner's rule names, and some are not credentials in the sense preflight uses: 2,428 of the labelled lines are in the category "UUID", which preflight deliberately treats as an identifier.
+- **Test directories are labelled as real.** CredData's first labelling rule is that a credential in a test or example directory counts as true. preflight's two generic rules skip test paths on purpose, because in a check that runs before every commit, fixtures are the main source of false alarms. Two thirds of the labelled credentials (10,430) are in test directories. This is a difference in what the tools are for, and the results file splits the scores by it.
+- **File names are scrambled.** A file arrives as `<id>.<extension>` in a directory named after telling words of its original path. Heuristics that look at file names cannot work: a lockfile is no longer called `package-lock.json`, a `.env` file is no longer called `.env`. This affects every tool, preflight's lockfile and test-file handling included.
+- **Values are look-alikes.** A replaced value keeps its length and character set, not necessarily a provider's checksum or internal structure. A tool that validates structure can miss a value it would have found in the original.
+- **Whole files, not diffs.** Staging a whole file as new is the worst case for a diff-aware tool and says nothing about its main property. The files are also the ones where some scanner reported something, which is not what a typical commit looks like.
+- **Six files are missing.** Six of the 11,030 labelled files, two of them with credentials, were present after generation on Linux and absent after copying the dataset to the Windows machine that ran the tools. The reason was not established. They are left out for every tool.
+- **Speed is not measured, and it differs.** On one 32 MB batch, timed alone, gitleaks took 8 seconds, detect-secrets 34 and preflight 68. The first attempt at a full run was stopped because preflight was approaching the five minute limit that the synthetic benchmark uses for each tool. The limit for a CredData batch was raised to an hour and the batches were made smaller, so that slowness would not be scored as missed credentials. No scores had been computed at that point.
+
+### Comparison with published figures
+
+| Source | Dataset | gitleaks precision | gitleaks recall | detect-secrets precision | detect-secrets recall |
+| --- | --- | --- | --- | --- | --- |
+| This benchmark, by line | CredData, revision `13b8deb` (2026) | 83.6% | 45.9% | 28.6% | 23.1% |
+| CredData README, table dated April 2022 | CredData as of 2022 | 52.6% | 24.4% | 14.2% | 38.1% |
+| Basak et al., ESEM 2023 (abstract) | SecretBench | 46% | 88% | not in the abstract | not in the abstract |
+
+The first two rows are not the same measurement, and the difference between them should not be read as a change in the tools alone:
+
+- The dataset grew. The 2022 table counts 4,583 credential lines; the revision used here has more than three times as many, including the repository that now holds a third of them.
+- The tool versions are years apart. The maintainers' harness calls gitleaks as `gitleaks --no-git -p <dir>`, the command line of an earlier generation of the tool.
+- They scan a directory. This benchmark stages files and uses each tool's pre-commit mode.
+- Their harness matches reports to labels in its own way; this one is described above.
+
+The published numbers are quoted so that a reader can place these results, not to claim agreement with them. The third row is a different dataset altogether: S. K. Basak, J. Cox, B. Reaves and L. Williams, *A Comparative Study of Software Secrets Reporting by Secret Detection Tools*, ESEM 2023, [arXiv:2307.00714](https://arxiv.org/abs/2307.00714).
+
+### What the results show
+
+By labelled line, preflight's blocking findings reach 80.6% precision and 16.5% recall. gitleaks reaches 83.6% and 45.9%, detect-secrets 28.6% and 23.1%.
+
+- preflight finds far fewer labelled credentials than gitleaks, and gitleaks is slightly more precise as well. On this dataset preflight has no advantage over gitleaks on either measure.
+- Against detect-secrets, preflight reports a fifth as much and is right far more often, but finds fewer credentials.
+- Without the largest repository the three tools are closer in recall: gitleaks 21.7%, preflight 17.0%, detect-secrets 34.5%.
+- In test directories preflight finds 13.1%, which is what its format rules find; the generic rules do not run there. Outside test directories it finds 23.9%, gitleaks 21.8% and detect-secrets 32.1%.
+- By category, preflight finds all 1,193 private keys, 98% of the JSON Web Tokens and 86% of the credentials in URLs, of which gitleaks finds none. It finds between 5% and 11% of what is labelled as a generic key, password or secret, where gitleaks finds 86% of the keys and detect-secrets 61% of the passwords.
+
+The last point is the real weakness these results expose: credentials that have no provider format and are recognised by their name and value. The synthetic benchmark did not show it, because its author wrote the generic cases with preflight's idea of a generic credential in mind.
+
+### The order in which things happened, and the held-out split
+
+1. The rules were not changed for this benchmark, before or after the run. The version measured is the one measured in the synthetic benchmark.
+2. The tools were first run on single batches to time them, and two full runs were started and stopped before they finished: one by mistake, one because of the time limit described above. No score was computed from any of them.
+3. The scoring, the split by test directories and the held-out split were written before the first complete run.
+4. The table without the largest repository was added after the first results were seen. It changes what is reported, not what any tool finds, and the overall figures remain the headline.
+5. The lines preflight missed were not inspected. Everything said above about why comes from the published breakdowns.
+
+Repositories are assigned to a tuning or a held-out split by a hash of their ID. About one in five is held out: 65 repositories with 2,937 labelled credentials. The results file gives the line scores for both.
+
+Any future change to detection that is motivated by CredData must be developed by looking at the tuning split only. The held-out split is then run once, to report the effect on files nobody looked at, and the change is recorded here with the numbers of both splits before and after. A change that is tried against the held-out split until it scores well has used it up; that would have to be said here too.
+
+### Reproducing it
+
+Generate the dataset on Linux, as its README requires, outside this repository:
+
+```console
+git clone https://github.com/Samsung/CredData
+cd CredData
+pip install pybase62
+python download_data.py --jobs 8
+rm -rf tmp
+```
+
+`tmp` holds the checkouts with the original, unreplaced values, so remove it. Then, from this repository:
+
+```console
+pip install -e ".[dev,bench]"
+python -m benchmark --creddata /path/to/CredData --findings /path/to/findings.json --write
+```
+
+A full run took about 26 minutes with eight batches at a time on a 16-core machine. `--findings` saves the positions of all findings, so the results document can be rendered again without running the tools. That file names dataset files and belongs next to the dataset, not in this repository.
+
 ## Known limitations
 
 - Secrets already in history are out of scope.
@@ -312,6 +424,8 @@ A test compares preflight's rows in `benchmark/RESULTS.md` with a fresh run and 
 - Combined diffs of unmerged paths are skipped.
 - Multi-line strings and block comments are not tracked across lines. A debug call or a TODO marker on a line inside a triple-quoted string is still reported, because the string opened on an earlier line.
 - A password made of ordinary words without a telling name is not detected. Neither is a bare hex secret without one.
+- Credentials without a provider format are the weakest area. On CredData, preflight finds between 5% and 11% of the lines labelled as a generic key, password or secret.
+- Large changes are slow. On a 32 MB staged change preflight took about a minute, eight times as long as gitleaks.
 - PF002 and PF003 skip test paths and lockfiles, so an unknown-format secret pasted into a test is missed.
 - A quoted base64 blob of 32 to 100 characters with no explaining word on the line can be a PF003 false positive.
 - SARIF output is tested structurally against the fields GitHub requires. It has not been validated against the official JSON schema with an external validator.
