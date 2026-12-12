@@ -1,8 +1,8 @@
 """Runs each scanner on the staged benchmark repository.
 
-Every tool runs with its default configuration: no custom rules, no
-allowlist, no baseline. A tool that is not installed is skipped and
-reported as skipped. It never makes the benchmark fail.
+Every tool runs with its default rules: no custom rules, no allowlist, no
+baseline. Nothing contacts the network. A tool that is not installed is
+skipped and reported as skipped. It never makes the benchmark fail.
 """
 
 from __future__ import annotations
@@ -113,17 +113,25 @@ def parse_detect_secrets(text: str) -> list[str]:
 
 
 def run_detect_secrets(repo: Path) -> ToolResult:
-    """``detect-secrets scan`` over the files git tracks, staged ones included."""
+    """``detect-secrets scan`` over the files git tracks, staged ones included.
+
+    Online verification is switched off, which is the one departure from the
+    tool's defaults. With it on, detect-secrets sends each candidate to the
+    provider's API and drops the ones that are rejected. Every credential in
+    the dataset is synthetic, so it would correctly drop them all and be
+    scored as having missed them. Without verification the tool is judged on
+    what it detects, and the benchmark needs no network.
+    """
     name = "detect-secrets"
     if importlib.util.find_spec("detect_secrets") is None:
         return ToolResult(name, skipped="not installed (pip install detect-secrets)")
-    completed = _run([sys.executable, "-m", "detect_secrets", "scan"], repo)
+    completed = _run([sys.executable, "-m", "detect_secrets", "scan", "--no-verify"], repo)
     if completed.returncode != 0:
         raise ToolFailure(f"detect-secrets exited with {completed.returncode}: {completed.stderr}")
     return ToolResult(
         name=name,
         version=importlib.metadata.version("detect-secrets"),
-        command="detect-secrets scan",
+        command="detect-secrets scan --no-verify",
         flagged_paths=tuple(parse_detect_secrets(completed.stdout)),
     )
 

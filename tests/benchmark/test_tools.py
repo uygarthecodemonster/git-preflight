@@ -150,6 +150,7 @@ class TestRunDetectSecrets:
         result = run_detect_secrets(staged_repo)
         assert result.ran
         assert result.version
+        assert result.command == "detect-secrets scan --no-verify"
         assert result.flagged_paths is not None
         assert all(path.startswith("c0") for path in result.flagged_paths)
 
@@ -236,3 +237,18 @@ class TestRunAll:
     def test_missing_executable_is_a_tool_failure(self, tmp_path: Path) -> None:
         with pytest.raises(ToolFailure, match="could not run"):
             tools._run(["definitely-not-a-real-program-xyz"], tmp_path)
+
+
+def test_detect_secrets_is_run_offline(staged_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verification would send the dataset's values to provider APIs."""
+    pytest.importorskip("detect_secrets")
+    commands: list[list[str]] = []
+    real_run = tools._run
+
+    def spy(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        commands.append(list(command))
+        return real_run(command, cwd)
+
+    monkeypatch.setattr(tools, "_run", spy)
+    run_detect_secrets(staged_repo)
+    assert commands[0][-2:] == ["scan", "--no-verify"]

@@ -68,7 +68,7 @@ def _setup_section(benchmark: Benchmark) -> str:
             "",
             f"- Dataset: {len(cases)} cases, {secrets} with a secret and {len(cases) - secrets} "
             f"benign (fingerprint `{fingerprint(list(cases))}`).",
-            "- Every tool checks the same staged changes with its default configuration.",
+            "- Every tool checks the same staged changes with its default rules, offline.",
             "- A case counts as flagged when a tool reports at least one secret in its file.",
             "- TP: secret flagged. FN: secret missed. FP: benign case flagged. TN: benign case "
             "left alone.",
