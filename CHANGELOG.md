@@ -31,3 +31,4 @@ First version.
 - `preflight init`: writes a documented `.preflight.toml`; `--install-hook` installs a pre-commit hook and never replaces an existing one without `--force`.
 - A hook definition for the pre-commit framework.
 - A reproducible benchmark of secret detection (`python -m benchmark`): 107 labelled diffs, scored for git-preflight and, when installed, gitleaks and detect-secrets.
+- The same comparison on Samsung's CredData, a third-party dataset that is downloaded separately (`python -m benchmark --creddata DIR`).
