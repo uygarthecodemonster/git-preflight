@@ -1,0 +1,1442 @@
+# Labelled benchmark cases.
+#
+# Each case is one diff: a file that a change adds, or modifies when "before"
+# is given. "label" is the ground truth:
+#
+#   secret  the change adds a credential that would have to be rotated if the
+#           commit were pushed.
+#   benign  nothing in the change is a live credential, however much it may
+#           look like one.
+#
+# Values written as %%name%% or %%name(args)%% are generated when the file is
+# loaded (see generate.py). The file never contains a token-shaped string,
+# because GitHub push protection would reject it.
+#
+# Labels were fixed before any tool was run on the dataset. See DESIGN.md for
+# how the cases were chosen and what that means for the results.
+
+# ---------------------------------------------------------------------------
+# Secrets: credentials in a known provider format
+# ---------------------------------------------------------------------------
+
+[[case]]
+id = "aws-keypair-python-settings"
+label = "secret"
+category = "provider-token"
+path = "config/settings.py"
+note = "AWS access key pair hardcoded in application settings."
+content = '''
+AWS_REGION = "eu-west-1"
+AWS_ACCESS_KEY_ID = "%%aws_access_key_id%%"
+AWS_SECRET_ACCESS_KEY = "%%aws_secret_access_key%%"
+'''
+
+[[case]]
+id = "aws-keypair-env-file"
+label = "secret"
+category = "provider-token"
+path = "deploy/production.env"
+note = "AWS access key pair in an environment file."
+content = '''
+AWS_DEFAULT_REGION=us-east-1
+AWS_ACCESS_KEY_ID=%%aws_access_key_id%%
+AWS_SECRET_ACCESS_KEY=%%aws_secret_access_key%%
+'''
+
+[[case]]
+id = "github-token-release-script"
+label = "secret"
+category = "provider-token"
+path = "scripts/release.sh"
+note = "GitHub personal access token exported in a shell script."
+content = '''
+#!/bin/sh
+set -eu
+export GITHUB_TOKEN=%%github_token%%
+gh release create "$1" --generate-notes
+'''
+
+[[case]]
+id = "github-token-clone-url"
+label = "secret"
+category = "provider-token"
+path = "scripts/sync-mirror.sh"
+note = "GitHub token embedded in a clone URL."
+content = '''
+#!/bin/sh
+git clone https://x-access-token:%%github_token%%@github.com/acme/mirror.git
+'''
+
+[[case]]
+id = "github-fine-grained-workflow"
+label = "secret"
+category = "provider-token"
+path = ".github/workflows/deploy.yml"
+note = "Fine-grained GitHub token written into a workflow instead of a secret reference."
+content = '''
+name: deploy
+on: push
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: %%github_fine_grained_token%%
+    steps:
+      - run: gh workflow run publish.yml
+'''
+
+[[case]]
+id = "github-oauth-token-js"
+label = "secret"
+category = "provider-token"
+path = "src/api/client.js"
+note = "GitHub OAuth token as a JavaScript constant."
+content = '''
+const token = "%%github_token(o)%%";
+
+export function client() {
+  return new Octokit({ auth: token });
+}
+'''
+
+[[case]]
+id = "github-token-dockerfile"
+label = "secret"
+category = "provider-token"
+path = "Dockerfile"
+note = "GitHub token baked into an image layer."
+content = '''
+FROM node:22-slim
+ENV GITHUB_TOKEN=%%github_token%%
+RUN npm ci
+'''
+
+[[case]]
+id = "stripe-live-key-node"
+label = "secret"
+category = "provider-token"
+path = "server/payments.js"
+note = "Stripe live secret key passed to the client constructor."
+content = '''
+const stripe = require("stripe")("%%stripe_key%%");
+
+module.exports = { stripe };
+'''
+
+[[case]]
+id = "stripe-restricted-key-python"
+label = "secret"
+category = "provider-token"
+path = "billing/client.py"
+note = "Stripe restricted key."
+content = '''
+import stripe
+
+stripe.api_key = "%%stripe_key(rk)%%"
+'''
+
+[[case]]
+id = "stripe-webhook-secret-ruby"
+label = "secret"
+category = "provider-token"
+path = "app/controllers/webhooks_controller.rb"
+note = "Stripe webhook signing secret."
+content = '''
+class WebhooksController < ApplicationController
+  ENDPOINT_SECRET = "%%stripe_webhook_secret%%"
+end
+'''
+
+[[case]]
+id = "stripe-live-key-in-test"
+label = "secret"
+category = "provider-token"
+path = "tests/test_billing.py"
+note = "A live-mode provider key is a secret wherever it is pasted, including a test."
+content = '''
+import stripe
+
+
+def test_charge():
+    stripe.api_key = "%%stripe_key%%"
+    assert stripe.Charge.list(limit=1)
+'''
+
+[[case]]
+id = "slack-bot-token-env"
+label = "secret"
+category = "provider-token"
+path = "deploy/slack.env"
+note = "Slack bot token."
+content = '''
+SLACK_CHANNEL=#deploys
+SLACK_BOT_TOKEN=%%slack_token%%
+'''
+
+[[case]]
+id = "slack-webhook-json"
+label = "secret"
+category = "provider-token"
+path = "config/notifications.json"
+note = "Slack incoming webhook URL, which grants posting rights by itself."
+content = '''
+{
+  "channel": "#alerts",
+  "webhook": "%%slack_webhook_url%%"
+}
+'''
+
+[[case]]
+id = "gitlab-token-ci"
+label = "secret"
+category = "provider-token"
+path = ".gitlab-ci.yml"
+note = "GitLab personal access token in CI variables."
+content = '''
+variables:
+  GITLAB_API_TOKEN: "%%gitlab_token%%"
+
+publish:
+  script:
+    - ./scripts/publish.sh
+'''
+
+[[case]]
+id = "npm-token-npmrc"
+label = "secret"
+category = "provider-token"
+path = ".npmrc"
+note = "npm automation token."
+content = '''
+registry=https://registry.npmjs.org/
+//registry.npmjs.org/:_authToken=%%npm_token%%
+'''
+
+[[case]]
+id = "pypi-token-pypirc"
+label = "secret"
+category = "provider-token"
+path = ".pypirc"
+note = "PyPI upload token."
+content = '''
+[pypi]
+username = __token__
+password = %%pypi_token%%
+'''
+
+[[case]]
+id = "google-api-key-python"
+label = "secret"
+category = "provider-token"
+path = "services/geocode.py"
+note = "Google API key used server side."
+content = '''
+GOOGLE_API_KEY = "%%google_api_key%%"
+
+
+def geocode(address):
+    return requests.get(URL, params={"address": address, "key": GOOGLE_API_KEY})
+'''
+
+[[case]]
+id = "sendgrid-key-python"
+label = "secret"
+category = "provider-token"
+path = "mail/sender.py"
+note = "SendGrid API key."
+content = '''
+from sendgrid import SendGridAPIClient
+
+client = SendGridAPIClient("%%sendgrid_key%%")
+'''
+
+[[case]]
+id = "twilio-key-ruby"
+label = "secret"
+category = "provider-token"
+path = "lib/sms.rb"
+note = "Twilio API key SID with its secret."
+content = '''
+client = Twilio::REST::Client.new(
+  "%%twilio_key%%",
+  "%%random(32)%%"
+)
+'''
+
+[[case]]
+id = "openai-key-python"
+label = "secret"
+category = "provider-token"
+path = "assistant/llm.py"
+note = "OpenAI project key."
+content = '''
+from openai import OpenAI
+
+client = OpenAI(api_key="%%openai_key%%")
+'''
+
+[[case]]
+id = "anthropic-key-typescript"
+label = "secret"
+category = "provider-token"
+path = "src/llm.ts"
+note = "Anthropic API key."
+content = '''
+import Anthropic from "@anthropic-ai/sdk";
+
+export const anthropic = new Anthropic({ apiKey: "%%anthropic_key%%" });
+'''
+
+[[case]]
+id = "hugging-face-token-python"
+label = "secret"
+category = "provider-token"
+path = "training/download.py"
+note = "Hugging Face access token."
+content = '''
+from huggingface_hub import login
+
+login(token="%%hugging_face_token%%")
+'''
+
+[[case]]
+id = "jwt-service-token-js"
+label = "secret"
+category = "provider-token"
+path = "src/api/session.js"
+note = "A signed service JWT hardcoded as a constant."
+content = '''
+const SERVICE_JWT = "%%json_web_token%%";
+
+export const headers = { Authorization: `Bearer ${SERVICE_JWT}` };
+'''
+
+# ---------------------------------------------------------------------------
+# Secrets: private keys
+# ---------------------------------------------------------------------------
+
+[[case]]
+id = "rsa-private-key-file"
+label = "secret"
+category = "private-key"
+path = "deploy/id_rsa"
+note = "An RSA private key committed as a file."
+content = '''
+%%private_key(RSA,8)%%
+'''
+
+[[case]]
+id = "openssh-private-key-heredoc"
+label = "secret"
+category = "private-key"
+path = "scripts/provision.sh"
+note = "An OpenSSH private key written out by a provisioning script."
+content = '''
+#!/bin/sh
+cat > /root/.ssh/id_ed25519 <<KEY
+%%private_key(OPENSSH,5)%%
+KEY
+chmod 600 /root/.ssh/id_ed25519
+'''
+
+[[case]]
+id = "ec-private-key-python-string"
+label = "secret"
+category = "private-key"
+path = "src/signing.py"
+note = "An EC private key in a Python string."
+content = '''
+SIGNING_KEY = """%%private_key(EC,3)%%"""
+'''
+
+# ---------------------------------------------------------------------------
+# Secrets: passwords inside URLs
+# ---------------------------------------------------------------------------
+
+[[case]]
+id = "postgres-url-password"
+label = "secret"
+category = "credential-in-url"
+path = "app/settings.py"
+note = "Database password inside a connection URL."
+content = '''
+DATABASE_URL = "postgres://app:%%random(20)%%@db.internal:5432/app"
+'''
+
+[[case]]
+id = "mongo-url-compose"
+label = "secret"
+category = "credential-in-url"
+path = "docker-compose.yml"
+note = "MongoDB password inside a connection URL."
+content = '''
+services:
+  api:
+    image: acme/api
+    environment:
+      MONGO_URL: mongodb://admin:%%random(18)%%@mongo:27017/app
+'''
+
+[[case]]
+id = "redis-url-env"
+label = "secret"
+category = "credential-in-url"
+path = "deploy/cache.env"
+note = "Redis password inside a URL with an empty user name."
+content = '''
+REDIS_URL=redis://:%%random(24)%%@cache.internal:6379/0
+'''
+
+# ---------------------------------------------------------------------------
+# Secrets: generated values assigned to credential-like names
+# ---------------------------------------------------------------------------
+
+[[case]]
+id = "env-database-password"
+label = "secret"
+category = "credential-assignment"
+path = "deploy/database.env"
+note = "A generated database password in an environment file."
+content = '''
+DB_HOST=db.internal
+DB_USER=app
+DB_PASSWORD=%%password(18)%%
+'''
+
+[[case]]
+id = "yaml-datasource-password"
+label = "secret"
+category = "credential-assignment"
+path = "src/main/resources/application.yml"
+note = "A generated password in a Spring configuration file."
+content = '''
+spring:
+  datasource:
+    url: jdbc:postgresql://db.internal/app
+    username: app
+    password: %%random(20)%%
+'''
+
+[[case]]
+id = "json-client-secret"
+label = "secret"
+category = "credential-assignment"
+path = "config/oauth.json"
+note = "OAuth client secret in JSON."
+content = '''
+{
+  "client_id": "acme-web",
+  "client_secret": "%%random(40)%%"
+}
+'''
+
+[[case]]
+id = "toml-api-key"
+label = "secret"
+category = "credential-assignment"
+path = "config.toml"
+note = "API key in TOML."
+content = '''
+[weather]
+endpoint = "https://api.weather.example/v2"
+api_key = "%%random(32)%%"
+'''
+
+[[case]]
+id = "java-secret-constant"
+label = "secret"
+category = "credential-assignment"
+path = "src/main/java/com/acme/Auth.java"
+note = "Signing secret as a Java constant."
+content = '''
+public final class Auth {
+    private static final String SECRET_KEY = "%%random(44)%%";
+}
+'''
+
+[[case]]
+id = "javascript-api-secret"
+label = "secret"
+category = "credential-assignment"
+path = "src/config.js"
+note = "API secret as a JavaScript constant in single quotes."
+content = '''
+const apiSecret = '%%random(36)%%';
+
+module.exports = { apiSecret };
+'''
+
+[[case]]
+id = "php-define-password"
+label = "secret"
+category = "credential-assignment"
+path = "config/database.php"
+note = "Database password in a PHP define call."
+content = '''
+<?php
+define('DB_USER', 'app');
+define('DB_PASSWORD', '%%password(16)%%');
+'''
+
+[[case]]
+id = "terraform-secret-key"
+label = "secret"
+category = "credential-assignment"
+path = "infra/main.tf"
+note = "Provider secret key hardcoded in Terraform."
+content = '''
+provider "aws" {
+  region     = "eu-west-1"
+  secret_key = "%%aws_secret_access_key%%"
+}
+'''
+
+[[case]]
+id = "go-password-literal"
+label = "secret"
+category = "credential-assignment"
+path = "internal/db/connect.go"
+note = "Password literal in Go."
+content = '''
+package db
+
+func connect() (*sql.DB, error) {
+	password := "%%password(16)%%"
+	return open("app", password)
+}
+'''
+
+[[case]]
+id = "python-password-keyword-argument"
+label = "secret"
+category = "credential-assignment"
+path = "app/db.py"
+note = "A modification that adds a password as a keyword argument."
+before = '''
+import psycopg
+
+
+def connect():
+    return psycopg.connect(host="db.internal", user="app")
+'''
+content = '''
+import psycopg
+
+
+def connect():
+    return psycopg.connect(host="db.internal", user="app", password="%%password(18)%%")
+'''
+
+[[case]]
+id = "django-secret-key"
+label = "secret"
+category = "credential-assignment"
+path = "project/settings.py"
+note = "Django SECRET_KEY with a generated value."
+content = '''
+DEBUG = False
+SECRET_KEY = "%%password(50)%%"
+'''
+
+[[case]]
+id = "kubernetes-secret-string-data"
+label = "secret"
+category = "credential-assignment"
+path = "k8s/secret.yaml"
+note = "A Kubernetes Secret manifest with a literal token."
+content = '''
+apiVersion: v1
+kind: Secret
+metadata:
+  name: api-credentials
+stringData:
+  api-token: %%random(40)%%
+'''
+
+[[case]]
+id = "hex-encryption-key-yaml"
+label = "secret"
+category = "credential-assignment"
+path = "config/crypto.yaml"
+note = "A hex-encoded encryption key."
+content = '''
+storage:
+  encryption_key: %%hex(64)%%
+'''
+
+[[case]]
+id = "csharp-connection-string"
+label = "secret"
+category = "credential-assignment"
+path = "appsettings.json"
+note = "A password inside a .NET connection string."
+content = '''
+{
+  "ConnectionStrings": {
+    "Default": "Server=db.internal;Database=app;User Id=sa;Password=%%password(16)%%;"
+  }
+}
+'''
+
+# ---------------------------------------------------------------------------
+# Secrets: no telling name and no provider format
+# ---------------------------------------------------------------------------
+
+[[case]]
+id = "curl-bearer-header"
+label = "secret"
+category = "unlabelled-random"
+path = "scripts/smoke-test.sh"
+note = "A bearer token in a curl header."
+content = '''
+#!/bin/sh
+curl -fsS -H "Authorization: Bearer %%random(40)%%" https://api.internal/health
+'''
+
+[[case]]
+id = "curl-basic-auth"
+label = "secret"
+category = "unlabelled-random"
+path = "scripts/backup.sh"
+note = "User and password passed to curl."
+content = '''
+#!/bin/sh
+curl -fsS -u backup:%%password(16)%% -T dump.sql.gz https://files.internal/backups/
+'''
+
+[[case]]
+id = "basic-auth-header-js"
+label = "secret"
+category = "unlabelled-random"
+path = "src/legacy-api.js"
+note = "A Basic authorization header holds an encoded user and password."
+content = '''
+const headers = {
+  Authorization: "Basic %%base64(43)%%=",
+};
+'''
+
+[[case]]
+id = "hmac-key-unnamed-python"
+label = "secret"
+category = "unlabelled-random"
+path = "src/webhooks/verify.py"
+note = "A generated HMAC key under a name that says nothing."
+content = '''
+import hmac
+
+_K = "%%random(48)%%"
+
+
+def signature(body: bytes) -> str:
+    return hmac.new(_K.encode(), body, "sha256").hexdigest()
+'''
+
+# ---------------------------------------------------------------------------
+# Benign: placeholders
+# ---------------------------------------------------------------------------
+
+[[case]]
+id = "placeholder-env-example"
+label = "benign"
+category = "placeholder"
+path = ".env.example"
+note = "Sample environment file with instructions instead of values."
+content = '''
+API_KEY=your-api-key-here
+DB_PASSWORD=changeme
+SECRET_KEY=replace-with-a-long-random-string
+'''
+
+[[case]]
+id = "placeholder-angle-brackets-docs"
+label = "benign"
+category = "placeholder"
+path = "docs/setup.md"
+note = "Documentation with angle-bracket placeholders."
+content = '''
+# Setup
+
+    export GITHUB_TOKEN=<your-token>
+    export STRIPE_SECRET_KEY=<stripe-secret-key>
+'''
+
+[[case]]
+id = "placeholder-aws-documentation-keys"
+label = "benign"
+category = "placeholder"
+path = "docs/aws.md"
+note = "The example key pair from the AWS documentation."
+content = '''
+Configure the CLI with your own values. The AWS documentation uses these:
+
+    aws_access_key_id = %%aws_example_key%%
+    aws_secret_access_key = %%aws_example_secret%%
+'''
+
+[[case]]
+id = "placeholder-github-token-xs"
+label = "benign"
+category = "placeholder"
+path = "docs/ci.md"
+note = "A token-shaped placeholder made of one repeated letter."
+content = '''
+Create a token and store it as a repository secret. It looks like this:
+
+    ghp_%%repeat(x,36)%%
+'''
+
+[[case]]
+id = "placeholder-stripe-key-xs"
+label = "benign"
+category = "placeholder"
+path = "README.md"
+note = "A Stripe key placeholder made of one repeated letter."
+content = '''
+Set `STRIPE_SECRET_KEY=sk_live_%%repeat(X,24)%%` in your environment.
+'''
+
+[[case]]
+id = "placeholder-password-yaml"
+label = "benign"
+category = "placeholder"
+path = "config/database.sample.yml"
+note = "Sample config with obvious placeholder values."
+content = '''
+production:
+  username: app
+  password: "<PASSWORD>"
+  api_token: REPLACE_ME
+'''
+
+[[case]]
+id = "placeholder-dev-compose"
+label = "benign"
+category = "placeholder"
+path = "docker-compose.dev.yml"
+note = "Throwaway local development credentials."
+content = '''
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+'''
+
+# ---------------------------------------------------------------------------
+# Benign: references to secrets stored elsewhere
+# ---------------------------------------------------------------------------
+
+[[case]]
+id = "reference-python-environ"
+label = "benign"
+category = "reference"
+path = "app/config.py"
+note = "Credentials read from the environment."
+content = '''
+import os
+
+API_KEY = os.environ["API_KEY"]
+SECRET_KEY = os.getenv("APP_SECRET_KEY", "")
+DB_PASSWORD = os.environ.get("DB_PASSWORD")
+'''
+
+[[case]]
+id = "reference-shell-variables"
+label = "benign"
+category = "reference"
+path = "scripts/migrate.sh"
+note = "Shell variables that expand at run time."
+content = '''
+#!/bin/sh
+export DB_PASSWORD="${DB_PASSWORD}"
+PGPASSWORD=$DB_PASSWORD psql -h "$DB_HOST" -f schema.sql
+'''
+
+[[case]]
+id = "reference-github-actions-secrets"
+label = "benign"
+category = "reference"
+path = ".github/workflows/release.yml"
+note = "Secrets referenced through the Actions secrets context."
+content = '''
+name: release
+on: push
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - run: npm publish
+'''
+
+[[case]]
+id = "reference-node-process-env"
+label = "benign"
+category = "reference"
+path = "server/config.js"
+note = "Credentials read from process.env."
+content = '''
+const apiKey = process.env.STRIPE_SECRET_KEY;
+const password = process.env.DB_PASSWORD || "";
+
+module.exports = { apiKey, password };
+'''
+
+[[case]]
+id = "reference-terraform-variable"
+label = "benign"
+category = "reference"
+path = "infra/provider.tf"
+note = "Terraform variables instead of literals."
+content = '''
+provider "aws" {
+  access_key = var.aws_access_key
+  secret_key = var.aws_secret_key
+}
+'''
+
+[[case]]
+id = "reference-kubernetes-secret-key-ref"
+label = "benign"
+category = "reference"
+path = "k8s/deployment.yaml"
+note = "A reference to a Kubernetes Secret."
+content = '''
+env:
+  - name: DB_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: db-credentials
+        key: password
+'''
+
+[[case]]
+id = "reference-vault-path"
+label = "benign"
+category = "reference"
+path = "config/secrets.yml"
+note = "Paths into a secret manager."
+content = '''
+database:
+  password: vault:secret/data/app#db_password
+  api_key: aws-ssm:/prod/app/api_key
+'''
+
+[[case]]
+id = "reference-getpass-prompt"
+label = "benign"
+category = "reference"
+path = "tools/login.py"
+note = "A password read from a prompt."
+content = '''
+import getpass
+
+password = getpass.getpass("Password: ")
+token = authenticate(username, password)
+'''
+
+# ---------------------------------------------------------------------------
+# Benign: hashes in lockfiles
+# ---------------------------------------------------------------------------
+
+[[case]]
+id = "lockfile-npm"
+label = "benign"
+category = "lockfile-hash"
+path = "package-lock.json"
+note = "Integrity hashes in an npm lockfile."
+content = '''
+{
+  "name": "shop",
+  "lockfileVersion": 3,
+  "packages": {
+    "node_modules/left-pad": {
+      "version": "1.3.0",
+      "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz",
+      "integrity": "sha512-%%base64(86)%%=="
+    },
+    "node_modules/lodash": {
+      "version": "4.17.21",
+      "resolved": "https://registry.npmjs.org/lodash/-/lodash-4.17.21.tgz",
+      "integrity": "sha512-%%base64(86)%%=="
+    }
+  }
+}
+'''
+
+[[case]]
+id = "lockfile-yarn"
+label = "benign"
+category = "lockfile-hash"
+path = "yarn.lock"
+note = "Integrity hashes in a Yarn lockfile."
+content = '''
+left-pad@^1.3.0:
+  version "1.3.0"
+  resolved "https://registry.yarnpkg.com/left-pad/-/left-pad-1.3.0.tgz#%%hex(40)%%"
+  integrity sha512-%%base64(86)%%==
+'''
+
+[[case]]
+id = "lockfile-poetry"
+label = "benign"
+category = "lockfile-hash"
+path = "poetry.lock"
+note = "File hashes in a Poetry lockfile."
+content = '''
+[[package]]
+name = "requests"
+version = "2.32.3"
+files = [
+    {file = "requests-2.32.3-py3-none-any.whl", hash = "sha256:%%hex(64)%%"},
+    {file = "requests-2.32.3.tar.gz", hash = "sha256:%%hex(64)%%"},
+]
+'''
+
+[[case]]
+id = "lockfile-cargo"
+label = "benign"
+category = "lockfile-hash"
+path = "Cargo.lock"
+note = "Checksums in a Cargo lockfile."
+content = '''
+[[package]]
+name = "serde"
+version = "1.0.210"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "%%hex(64)%%"
+'''
+
+[[case]]
+id = "lockfile-go-sum"
+label = "benign"
+category = "lockfile-hash"
+path = "go.sum"
+note = "Module hashes in go.sum."
+content = '''
+github.com/pkg/errors v0.9.1 h1:%%base64(43)%%=
+github.com/pkg/errors v0.9.1/go.mod h1:%%base64(43)%%=
+'''
+
+[[case]]
+id = "lockfile-pip-hashes"
+label = "benign"
+category = "lockfile-hash"
+path = "requirements.txt"
+note = "Hash-pinned requirements."
+content = '''
+requests==2.32.3 \
+    --hash=sha256:%%hex(64)%% \
+    --hash=sha256:%%hex(64)%%
+'''
+
+[[case]]
+id = "lockfile-pnpm"
+label = "benign"
+category = "lockfile-hash"
+path = "pnpm-lock.yaml"
+note = "Integrity hashes in a pnpm lockfile."
+content = '''
+packages:
+  left-pad@1.3.0:
+    resolution: {integrity: sha512-%%base64(86)%%==}
+'''
+
+[[case]]
+id = "lockfile-composer"
+label = "benign"
+category = "lockfile-hash"
+path = "composer.lock"
+note = "Content hash and commit references in a Composer lockfile."
+content = '''
+{
+    "content-hash": "%%hex(32)%%",
+    "packages": [
+        {
+            "name": "monolog/monolog",
+            "source": {"type": "git", "reference": "%%hex(40)%%"},
+            "dist": {"type": "zip", "shasum": "%%hex(40)%%"}
+        }
+    ]
+}
+'''
+
+# ---------------------------------------------------------------------------
+# Benign: encoded data and public key material
+# ---------------------------------------------------------------------------
+
+[[case]]
+id = "blob-data-uri-css"
+label = "benign"
+category = "encoded-blob"
+path = "assets/site.css"
+note = "A base64 image in a data URI."
+content = '''
+.logo {
+  background: url("data:image/png;base64,%%base64(180)%%==") no-repeat;
+}
+'''
+
+[[case]]
+id = "blob-subresource-integrity"
+label = "benign"
+category = "encoded-blob"
+path = "public/index.html"
+note = "Subresource integrity attributes."
+content = '''
+<script src="https://cdn.example.com/lib.js"
+        integrity="sha384-%%base64(64)%%"
+        crossorigin="anonymous"></script>
+'''
+
+[[case]]
+id = "blob-json-fixture-thumbnail"
+label = "benign"
+category = "encoded-blob"
+path = "fixtures/product.json"
+note = "Base64 image data in a JSON fixture."
+content = '''
+{
+  "name": "Mug",
+  "thumbnail": "%%base64(96)%%"
+}
+'''
+
+[[case]]
+id = "blob-source-map"
+label = "benign"
+category = "encoded-blob"
+path = "dist/app.js.map"
+note = "A source map with encoded mappings."
+content = '''
+{"version":3,"file":"app.js","mappings":"%%random(120)%%","names":[]}
+'''
+
+[[case]]
+id = "public-x509-certificate"
+label = "benign"
+category = "public-key"
+path = "certs/ca.crt"
+note = "A public certificate."
+content = '''
+-----BEGIN CERTIFICATE-----
+%%pem_body(6)%%
+-----END CERTIFICATE-----
+'''
+
+[[case]]
+id = "public-ssh-key"
+label = "benign"
+category = "public-key"
+path = "deploy/authorized_keys"
+note = "An SSH public key."
+content = '''
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA%%base64(44)%% deploy@build-01
+'''
+
+[[case]]
+id = "public-pgp-key"
+label = "benign"
+category = "public-key"
+path = "KEYS"
+note = "A PGP public key block."
+content = '''
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+%%pem_body(5)%%
+-----END PGP PUBLIC KEY BLOCK-----
+'''
+
+[[case]]
+id = "public-jwks"
+label = "benign"
+category = "public-key"
+path = "public/.well-known/jwks.json"
+note = "A public JSON Web Key set."
+content = '''
+{
+  "keys": [
+    {"kty": "RSA", "use": "sig", "kid": "%%random(27)%%", "e": "AQAB", "n": "%%random(86)%%"}
+  ]
+}
+'''
+
+# ---------------------------------------------------------------------------
+# Benign: identifiers that look random
+# ---------------------------------------------------------------------------
+
+[[case]]
+id = "identifier-uuid-fixture"
+label = "benign"
+category = "identifier"
+path = "fixtures/users.json"
+note = "UUIDs in fixture data."
+content = '''
+[
+  {"id": "%%uuid%%", "name": "Ada"},
+  {"id": "%%uuid%%", "name": "Grace"}
+]
+'''
+
+[[case]]
+id = "identifier-uuid-constant"
+label = "benign"
+category = "identifier"
+path = "app/tenants.py"
+note = "A UUID constant."
+content = '''
+DEFAULT_TENANT_ID = "%%uuid%%"
+'''
+
+[[case]]
+id = "identifier-commit-sha-changelog"
+label = "benign"
+category = "identifier"
+path = "CHANGELOG.md"
+note = "Commit hashes in a changelog."
+content = '''
+## 2.4.1
+
+- Fixed rounding in totals (%%hex(40)%%).
+- Reverted %%hex(40)%%.
+'''
+
+[[case]]
+id = "identifier-docker-digest"
+label = "benign"
+category = "identifier"
+path = "Dockerfile"
+note = "An image pinned by digest."
+content = '''
+FROM python:3.12-slim@sha256:%%hex(64)%%
+'''
+
+[[case]]
+id = "identifier-pinned-action"
+label = "benign"
+category = "identifier"
+path = ".github/workflows/ci.yml"
+note = "A GitHub Action pinned to a commit."
+content = '''
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@%%hex(40)%% # v4.2.2
+'''
+
+[[case]]
+id = "identifier-object-ids"
+label = "benign"
+category = "identifier"
+path = "fixtures/orders.json"
+note = "Database object IDs."
+content = '''
+[
+  {"_id": "%%hex(24)%%", "total": 1999},
+  {"_id": "%%hex(24)%%", "total": 4500}
+]
+'''
+
+[[case]]
+id = "identifier-stripe-publishable-key"
+label = "benign"
+category = "identifier"
+path = "web/checkout.js"
+note = "A Stripe publishable key is meant to be shipped to browsers."
+content = '''
+const stripe = Stripe("%%stripe_key(pk)%%");
+'''
+
+[[case]]
+id = "identifier-sentry-dsn"
+label = "benign"
+category = "identifier"
+path = "web/sentry.js"
+note = "A Sentry DSN is public by design and holds no password."
+content = '''
+Sentry.init({
+  dsn: "https://%%hex(32)%%@o%%digits(6)%%.ingest.sentry.io/%%digits(7)%%",
+});
+'''
+
+[[case]]
+id = "identifier-recaptcha-site-key"
+label = "benign"
+category = "identifier"
+path = "templates/signup.html"
+note = "A reCAPTCHA site key is the public half of the pair."
+content = '''
+<div class="g-recaptcha" data-sitekey="6Le%%random(37)%%"></div>
+'''
+
+[[case]]
+id = "identifier-analytics-ids"
+label = "benign"
+category = "identifier"
+path = "web/analytics.js"
+note = "Public analytics and OAuth client identifiers."
+content = '''
+gtag("config", "G-%%upper(10)%%");
+const clientId = "%%digits(12)%%-%%random(32)%%.apps.googleusercontent.com";
+'''
+
+[[case]]
+id = "identifier-aws-arn"
+label = "benign"
+category = "identifier"
+path = "infra/roles.tf"
+note = "Account IDs and ARNs."
+content = '''
+role_arn    = "arn:aws:iam::%%digits(12)%%:role/deploy"
+kms_key_arn = "arn:aws:kms:eu-west-1:%%digits(12)%%:key/%%uuid%%"
+'''
+
+[[case]]
+id = "identifier-hashed-asset-names"
+label = "benign"
+category = "identifier"
+path = "dist/manifest.json"
+note = "Content-hashed asset file names."
+content = '''
+{
+  "main.js": "main.%%hex(20)%%.js",
+  "vendor.js": "vendor.%%hex(20)%%.js"
+}
+'''
+
+[[case]]
+id = "identifier-migration-revision"
+label = "benign"
+category = "identifier"
+path = "migrations/versions/add_orders.py"
+note = "Alembic revision identifiers."
+content = '''
+revision = "%%hex(12)%%"
+down_revision = "%%hex(12)%%"
+'''
+
+# ---------------------------------------------------------------------------
+# Benign: test fixtures
+# ---------------------------------------------------------------------------
+
+[[case]]
+id = "fixture-dummy-password-test"
+label = "benign"
+category = "test-fixture"
+path = "tests/test_login.py"
+note = "Made-up passwords in a login test."
+content = '''
+def test_login(client):
+    user = create_user(email="ada@example.com", password="correct-horse-battery")
+    response = client.post("/login", data={"password": "Passw0rd!123"})
+    assert response.status_code == 200
+'''
+
+[[case]]
+id = "fixture-fake-tokens-conftest"
+label = "benign"
+category = "test-fixture"
+path = "tests/conftest.py"
+note = "Fake tokens in shared fixtures."
+content = '''
+FAKE_TOKEN = "test-token-123"
+
+
+def api_client():
+    return Client(api_key="dummy-api-key", secret="not-a-real-secret")
+'''
+
+[[case]]
+id = "fixture-expected-digest"
+label = "benign"
+category = "test-fixture"
+path = "tests/test_hashing.py"
+note = "An expected digest in a test."
+content = '''
+EXPECTED = "%%hex(64)%%"
+
+
+def test_digest():
+    assert sha256(b"hello").hexdigest() == EXPECTED
+'''
+
+[[case]]
+id = "fixture-random-session-id"
+label = "benign"
+category = "test-fixture"
+path = "tests/fixtures/session.json"
+note = "A random-looking session ID in a recorded test fixture."
+content = '''
+{
+  "session_id": "%%random(40)%%",
+  "user": "ada"
+}
+'''
+
+# ---------------------------------------------------------------------------
+# Benign: ordinary code that talks about credentials
+# ---------------------------------------------------------------------------
+
+[[case]]
+id = "code-model-password-field"
+label = "benign"
+category = "ordinary-code"
+path = "accounts/models.py"
+note = "A password field definition."
+content = '''
+class User(models.Model):
+    password = models.CharField(max_length=128)
+    api_key = models.CharField(max_length=64, unique=True)
+'''
+
+[[case]]
+id = "code-sql-password-column"
+label = "benign"
+category = "ordinary-code"
+path = "migrations/002_passwords.sql"
+note = "SQL that names a password column."
+content = '''
+ALTER TABLE users ADD COLUMN password_hash VARCHAR(255) NOT NULL;
+UPDATE users SET password_hash = crypt(password, gen_salt('bf'));
+'''
+
+[[case]]
+id = "code-token-generation"
+label = "benign"
+category = "ordinary-code"
+path = "accounts/tokens.py"
+note = "Tokens generated at run time."
+content = '''
+import secrets
+
+token = secrets.token_urlsafe(32)
+api_key = generate_api_key()
+password = make_random_password(length=20)
+'''
+
+[[case]]
+id = "code-password-policy"
+label = "benign"
+category = "ordinary-code"
+path = "accounts/policy.py"
+note = "Numbers that describe credentials."
+content = '''
+PASSWORD_MIN_LENGTH = 12
+TOKEN_TTL_SECONDS = 3600
+SECRET_ROTATION_DAYS = 90
+API_KEY_HEADER = "X-API-Key"
+'''
+
+[[case]]
+id = "code-translation-strings"
+label = "benign"
+category = "ordinary-code"
+path = "locales/en.json"
+note = "User interface text about passwords."
+content = '''
+{
+  "password": "Password",
+  "forgot_password": "Forgot your password?",
+  "api_key_label": "Your API key",
+  "token_expired": "Your session token has expired"
+}
+'''
+
+[[case]]
+id = "code-long-identifiers"
+label = "benign"
+category = "ordinary-code"
+path = "src/handlers.py"
+note = "Long names and paths."
+content = '''
+from services.account_management.user_profile_settings import getUserProfileSettingsFromDatabaseV2
+
+DOCS = "https://docs.example.com/guides/getting-started-with-webhook-signature-verification"
+handler_name = "handleIncomingStripeWebhookPaymentIntentSucceededEventV2"
+'''
+
+[[case]]
+id = "code-validation-patterns"
+label = "benign"
+category = "ordinary-code"
+path = "accounts/validators.py"
+note = "Regular expressions for validating credentials."
+content = '''
+TOKEN_PATTERN = r"^[A-Za-z0-9_\-]{32,64}$"
+PASSWORD_REGEX = r"^(?=.*[A-Z])(?=.*\d).{12,}$"
+'''
+
+[[case]]
+id = "code-html-password-input"
+label = "benign"
+category = "ordinary-code"
+path = "templates/login.html"
+note = "A password form field."
+content = '''
+<label for="password">Password</label>
+<input type="password" id="password" name="password" autocomplete="current-password">
+'''
+
+[[case]]
+id = "code-cli-help-text"
+label = "benign"
+category = "ordinary-code"
+path = "tools/cli.py"
+note = "Command-line options that accept credentials."
+content = '''
+parser.add_argument("--api-key", help="API key (or set API_KEY)")
+parser.add_argument("--password", default=None, help="Password; prompted if omitted")
+'''
+
+[[case]]
+id = "code-openapi-security-scheme"
+label = "benign"
+category = "ordinary-code"
+path = "openapi.yaml"
+note = "An OpenAPI security scheme."
+content = '''
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+'''
+
+[[case]]
+id = "code-empty-credentials"
+label = "benign"
+category = "ordinary-code"
+path = "app/defaults.py"
+note = "Empty and null defaults."
+content = '''
+SECRET_KEY = ""
+password = None
+API_TOKEN = None
+'''
+
+[[case]]
+id = "code-secret-in-context-only"
+label = "benign"
+category = "ordinary-code"
+path = "app/retry.py"
+note = "A modification near credential handling that adds no credential."
+before = '''
+def fetch(session, url):
+    token = session.token
+    return session.get(url, headers={"Authorization": f"Bearer {token}"})
+'''
+content = '''
+def fetch(session, url, retries=3):
+    token = session.token
+    for _ in range(retries):
+        response = session.get(url, headers={"Authorization": f"Bearer {token}"})
+        if response.ok:
+            return response
+    return response
+'''

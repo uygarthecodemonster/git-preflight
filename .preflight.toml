@@ -1,0 +1,6 @@
+# git-preflight's settings for its own repository.
+
+# The benchmark dataset is a list of credential look-alikes by design, so
+# every other line of it would be reported. A test checks instead that the
+# file holds no token-shaped literal (tests/benchmark/test_dataset.py).
+ignore = ["benchmark/cases.toml"]
