@@ -1,0 +1,248 @@
+"""Tests for the command-line interface and its exit codes."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from preflight import __version__, cli
+from preflight.cli import EXIT_ERROR, EXIT_FINDINGS, EXIT_OK, app
+from tests import tokens
+from tests.conftest import GitRepo
+
+runner = CliRunner()
+
+
+def invoke(*args: str) -> tuple[int, str]:
+    """Run the CLI in-process and return its exit code and combined output."""
+    result = runner.invoke(app, list(args))
+    return result.exit_code, result.output
+
+
+def stage_secret(repo: GitRepo, path: str = "settings.py") -> None:
+    repo.write(path, f'KEY = "{tokens.aws_access_key_id()}"\n')
+    repo.stage(path)
+
+
+def stage_todo(repo: GitRepo, path: str = "notes.md") -> None:
+    repo.write(path, "<!-- TODO: finish -->\n")
+    repo.stage(path)
+
+
+class TestExitCodes:
+    def test_nothing_staged_passes(self, in_repo: GitRepo) -> None:
+        code, output = invoke("check")
+        assert code == EXIT_OK
+        assert output == "preflight: nothing to check, no staged changes.\n"
+
+    def test_clean_change_passes(self, in_repo: GitRepo) -> None:
+        in_repo.write("README.md", "# Project\n")
+        in_repo.stage()
+        code, output = invoke("check")
+        assert code == EXIT_OK
+        assert output == "preflight: no problems in 1 changed file (staged changes).\n"
+
+    def test_error_finding_blocks(self, in_repo: GitRepo) -> None:
+        stage_secret(in_repo)
+        code, output = invoke("check")
+        assert code == EXIT_FINDINGS
+        assert "PF001" in output
+        assert 'KEY = "AKIA****"' in output
+        assert "1 problem" not in output  # PF010 is reported as well
+        assert "2 problems (1 error, 1 warning) in 1 of 1 changed file" in output
+
+    def test_warning_alone_does_not_block(self, in_repo: GitRepo) -> None:
+        stage_todo(in_repo)
+        code, output = invoke("check")
+        assert code == EXIT_OK
+        assert "PF006" in output
+
+    def test_strict_makes_warnings_block(self, in_repo: GitRepo) -> None:
+        stage_todo(in_repo)
+        assert invoke("check", "--strict")[0] == EXIT_FINDINGS
+
+    def test_strict_passes_a_clean_change(self, in_repo: GitRepo) -> None:
+        in_repo.write("README.md", "# Project\n")
+        in_repo.stage()
+        assert invoke("check", "--strict")[0] == EXIT_OK
+
+
+class TestComparisonModes:
+    @pytest.fixture
+    def worked(self, in_repo: GitRepo) -> GitRepo:
+        """A commit on main, a secret committed on a branch, a TODO unstaged."""
+        in_repo.write("notes.md", "plain\n")
+        in_repo.commit("initial")
+        in_repo.git("checkout", "-q", "-b", "feature")
+        in_repo.write("settings.py", f'KEY = "{tokens.aws_access_key_id()}"\n')
+        in_repo.commit("add settings")
+        in_repo.write("notes.md", "plain\n<!-- TODO: finish -->\n")
+        return in_repo
+
+    def test_staged_by_default(self, worked: GitRepo) -> None:
+        assert invoke("check") == (EXIT_OK, "preflight: nothing to check, no staged changes.\n")
+
+    def test_unstaged(self, worked: GitRepo) -> None:
+        code, output = invoke("check", "--unstaged")
+        assert code == EXIT_OK
+        assert "PF006" in output
+        assert "(unstaged changes)" in output
+
+    def test_all(self, worked: GitRepo) -> None:
+        worked.write("extra.md", "<!-- FIXME: later -->\n")
+        worked.stage("extra.md")
+        code, output = invoke("check", "--all")
+        assert code == EXIT_OK
+        assert "extra.md" in output
+        assert "notes.md" in output
+        assert "(staged and unstaged changes)" in output
+
+    def test_branch(self, worked: GitRepo) -> None:
+        code, output = invoke("check", "--branch", "main")
+        assert code == EXIT_FINDINGS
+        assert "PF001" in output
+        assert "PF006" not in output
+        assert "(changes since main)" in output
+
+    def test_unknown_branch_is_an_error(self, worked: GitRepo) -> None:
+        code, output = invoke("check", "--branch", "no-such-branch")
+        assert code == EXIT_ERROR
+        assert "preflight: error: cannot compare against 'no-such-branch'" in output
+
+    @pytest.mark.parametrize(
+        ("args", "names"),
+        [
+            (["--unstaged", "--all"], "--unstaged and --all"),
+            (["--all", "--branch", "main"], "--all and --branch"),
+            (["--unstaged", "--all", "--branch", "main"], "--unstaged and --all and --branch"),
+        ],
+    )
+    def test_modes_cannot_be_combined(self, worked: GitRepo, args: list[str], names: str) -> None:
+        code, output = invoke("check", *args)
+        assert code == EXIT_ERROR
+        assert f"preflight: error: {names} cannot be combined" in output
+
+
+class TestQuiet:
+    def test_prints_nothing_when_nothing_blocks(self, in_repo: GitRepo) -> None:
+        stage_todo(in_repo)
+        assert invoke("check", "--quiet") == (EXIT_OK, "")
+
+    def test_shows_only_blocking_findings(self, in_repo: GitRepo) -> None:
+        stage_todo(in_repo)
+        stage_secret(in_repo)
+        code, output = invoke("check", "-q")
+        assert code == EXIT_FINDINGS
+        assert "PF001" in output
+        assert "PF006" not in output
+        assert "PF010" not in output
+
+    def test_strict_still_blocks_on_hidden_warnings(self, in_repo: GitRepo) -> None:
+        stage_todo(in_repo)
+        assert invoke("check", "--quiet", "--strict") == (EXIT_FINDINGS, "")
+
+
+class TestErrors:
+    def test_outside_a_repository(
+        self, tmp_path: Path, isolated_git_env: None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        code, output = invoke("check")
+        assert code == EXIT_ERROR
+        assert "preflight: error: not inside a git repository" in output
+
+    def test_invalid_config(self, in_repo: GitRepo) -> None:
+        in_repo.write(".preflight.toml", 'disable = ["PF999"]\n')
+        code, output = invoke("check")
+        assert code == EXIT_ERROR
+        assert "preflight: error:" in output
+        assert "unknown rule ID 'PF999'" in output
+
+    def test_missing_explicit_config(self, in_repo: GitRepo) -> None:
+        code, output = invoke("check", "--config", "missing.toml")
+        assert code == EXIT_ERROR
+        assert "config file not found: missing.toml" in output
+
+    def test_explicit_config_is_used(self, in_repo: GitRepo, tmp_path: Path) -> None:
+        config = tmp_path / "relaxed.toml"
+        config.write_text('disable = ["PF001", "PF010"]\n', encoding="utf-8")
+        stage_secret(in_repo)
+        assert invoke("check", "-c", str(config))[0] == EXIT_OK
+
+    def test_unknown_option_is_a_usage_error(self, in_repo: GitRepo) -> None:
+        assert invoke("check", "--no-such-option")[0] == EXIT_ERROR
+
+    def test_unknown_command_is_a_usage_error(self, in_repo: GitRepo) -> None:
+        assert invoke("frobnicate")[0] == EXIT_ERROR
+
+
+class TestTopLevel:
+    def test_version(self) -> None:
+        assert invoke("--version") == (EXIT_OK, f"git-preflight {__version__}\n")
+
+    def test_help_lists_the_commands(self) -> None:
+        code, output = invoke("--help")
+        assert code == EXIT_OK
+        assert "check" in output
+
+
+class TestMain:
+    def test_exit_code_reaches_the_process(
+        self, in_repo: GitRepo, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        stage_secret(in_repo)
+        monkeypatch.setattr(sys, "argv", ["preflight", "check"])
+        with pytest.raises(SystemExit) as exit_info:
+            cli.main()
+        assert exit_info.value.code == EXIT_FINDINGS
+
+    def test_crash_exits_with_2_not_1(
+        self,
+        in_repo: GitRepo,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        def explode(*args: object, **kwargs: object) -> None:
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(cli, "run_check", explode)
+        monkeypatch.setattr(sys, "argv", ["preflight", "check"])
+        monkeypatch.delenv(cli.DEBUG_VARIABLE, raising=False)
+        with pytest.raises(SystemExit) as exit_info:
+            cli.main()
+        assert exit_info.value.code == EXIT_ERROR
+        stderr = capsys.readouterr().err
+        assert "preflight: internal error: RuntimeError('boom')" in stderr
+        assert "Traceback" not in stderr
+
+    def test_crash_shows_a_traceback_in_debug_mode(
+        self,
+        in_repo: GitRepo,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        def explode(*args: object, **kwargs: object) -> None:
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(cli, "run_check", explode)
+        monkeypatch.setattr(sys, "argv", ["preflight", "check"])
+        monkeypatch.setenv(cli.DEBUG_VARIABLE, "1")
+        with pytest.raises(SystemExit):
+            cli.main()
+        assert "Traceback" in capsys.readouterr().err
+
+    def test_python_dash_m(self, in_repo: GitRepo) -> None:
+        stage_secret(in_repo)
+        result = subprocess.run(
+            [sys.executable, "-m", "preflight", "check"],
+            cwd=in_repo.root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == EXIT_FINDINGS
+        assert "PF001" in result.stdout

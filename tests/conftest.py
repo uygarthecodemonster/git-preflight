@@ -77,3 +77,10 @@ def repo(tmp_path: Path, isolated_git_env: None) -> GitRepo:
     git_repo = GitRepo(root)
     git_repo.git("init", "-q", "-b", "main")
     return git_repo
+
+
+@pytest.fixture
+def in_repo(repo: GitRepo, monkeypatch: pytest.MonkeyPatch) -> GitRepo:
+    """The ``repo`` fixture, with the process working directory inside it."""
+    monkeypatch.chdir(repo.root)
+    return repo
