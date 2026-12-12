@@ -62,6 +62,14 @@ TOKEN_PATTERNS: tuple[TokenPattern, ...] = (
         r"(?P<secret>https://hooks\.slack\.com/services/"
         r"T[A-Z0-9]{8,}/B[A-Z0-9]{8,}/[A-Za-z0-9]{20,})",
     ),
+    _pattern("GitLab token", r"\b(?P<secret>glpat-[A-Za-z0-9_-]{20,})(?![A-Za-z0-9_-])"),
+    _pattern("npm access token", r"\b(?P<secret>npm_[A-Za-z0-9]{36})\b"),
+    # Every PyPI token starts with the base64 of its "pypi.org" macaroon
+    # location, which makes the prefix far more specific than "pypi-".
+    _pattern(
+        "PyPI API token",
+        r"\b(?P<secret>pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,})(?![A-Za-z0-9_-])",
+    ),
     # PEM and OpenSSH private keys, and armoured PGP private key blocks. The
     # key material is on the following lines, so the header is enough.
     _pattern(

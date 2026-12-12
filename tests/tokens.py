@@ -62,3 +62,15 @@ def slack_webhook_url(seed: str = "0") -> str:
     upper = string.ascii_uppercase + string.digits
     team, channel = pseudo_random(9, upper, seed), pseudo_random(9, upper, seed + "b")
     return f"https://hooks.slack.com/services/T{team}/B{channel}/" + pseudo_random(24, ALNUM, seed)
+
+
+def gitlab_token(seed: str = "0") -> str:
+    return "glpat-" + pseudo_random(20, ALNUM, seed)
+
+
+def npm_token(seed: str = "0") -> str:
+    return "npm_" + pseudo_random(36, ALNUM, seed)
+
+
+def pypi_token(seed: str = "0") -> str:
+    return "pypi-" + "AgEIcHlwaS5vcmc" + pseudo_random(70, ALNUM, seed)

@@ -164,3 +164,29 @@ class TestSlack:
     def test_documentation_urls_are_not_webhooks(self) -> None:
         assert _messages("README.md", "See https://hooks.slack.com/services/ for details.") == []
         assert _messages("README.md", "Tokens start with xoxb- followed by digits.") == []
+
+
+class TestPackageAndForgeTokens:
+    def test_gitlab_token(self) -> None:
+        line = f"GITLAB_TOKEN: {tokens.gitlab_token()}"
+        assert _messages(".gitlab-ci.yml", line) == ["GitLab token detected"]
+
+    def test_npm_token(self) -> None:
+        line = f"//registry.npmjs.org/:_authToken={tokens.npm_token()}"
+        assert _messages(".npmrc", line) == ["npm access token detected"]
+
+    def test_pypi_token(self) -> None:
+        (finding,) = _run(added_file(".pypirc", [f"password = {tokens.pypi_token()}"]))
+        assert finding.message == "PyPI API token detected"
+        assert finding.snippet == "password = pypi****"
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "pip install pypi-server",
+            "glpat-short",
+            "npm_config_registry=https://registry.npmjs.org",
+        ],
+    )
+    def test_lookalikes_are_not_tokens(self, line: str) -> None:
+        assert _messages("notes.txt", line) == []
