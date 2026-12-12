@@ -360,3 +360,62 @@ class TestRenamedFiles:
         (file,) = parse_diff(diff)
         assert file.status is FileStatus.ADDED
         assert (file.old_path, file.new_path) == (None, "service.py")
+
+
+BINARY_ADDED = """\
+diff --git a/assets/logo.png b/assets/logo.png
+new file mode 100644
+index 0000000..8a1b2c3
+Binary files /dev/null and b/assets/logo.png differ
+"""
+
+BINARY_MODIFIED = """\
+diff --git a/assets/logo.png b/assets/logo.png
+index 8a1b2c3..9d4e5f6 100644
+Binary files a/assets/logo.png and b/assets/logo.png differ
+"""
+
+BINARY_PATCH = """\
+diff --git a/data/blob.bin b/data/blob.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..2e65efe2a145dda7ee51d1741299f848e5bf752e
+GIT binary patch
+literal 12
+Tc${NkU|;|M00aO5
+
+literal 0
+Hc$@<O00001
+
+"""
+
+
+class TestBinaryFiles:
+    def test_added_binary_file(self) -> None:
+        (file,) = parse_diff(BINARY_ADDED)
+        assert file.is_binary
+        assert file.status is FileStatus.ADDED
+        assert (file.old_path, file.new_path) == (None, "assets/logo.png")
+        assert file.hunks == ()
+
+    def test_modified_binary_file(self) -> None:
+        (file,) = parse_diff(BINARY_MODIFIED)
+        assert file.is_binary
+        assert file.status is FileStatus.MODIFIED
+
+    def test_text_files_are_not_binary(self) -> None:
+        (file,) = parse_diff(MODIFIED)
+        assert not file.is_binary
+
+    def test_binary_patch_payload_is_skipped(self) -> None:
+        text_file = MODIFIED
+        binary, text = parse_diff(BINARY_PATCH + text_file)
+        assert binary.is_binary
+        assert binary.status is FileStatus.ADDED
+        assert binary.hunks == ()
+        assert text.path == "src/app.py"
+        assert len(text.hunks) == 1
+
+    def test_payload_that_looks_like_a_header_is_ignored(self) -> None:
+        tricky = BINARY_PATCH.replace("Tc${NkU|;|M00aO5", "--- a/not-a-header")
+        (file,) = parse_diff(tricky)
+        assert file.path == "data/blob.bin"

@@ -22,6 +22,8 @@ _DELETED_FILE = "deleted file mode "
 _RENAME_FROM = "rename from "
 _RENAME_TO = "rename to "
 _COPY_TO = "copy to "
+_BINARY_SUMMARY = "Binary files "
+_BINARY_PATCH = "GIT binary patch"
 _DEV_NULL = "/dev/null"
 # git's default prefixes plus the ones used by diff.mnemonicPrefix.
 _PATH_PREFIXES = ("a/", "b/", "c/", "i/", "o/", "w/")
@@ -43,6 +45,7 @@ class _State(Enum):
     PREAMBLE = auto()  # before the first file header
     FILE_HEADER = auto()  # inside a file, outside any hunk body
     HUNK = auto()  # inside a hunk body
+    BINARY_PATCH = auto()  # inside the base85 payload of a binary patch
 
 
 @dataclass
@@ -93,6 +96,7 @@ class _FileBuilder:
     is_new: bool = False
     is_deleted: bool = False
     is_renamed: bool = False
+    is_binary: bool = False
     hunks: list[DiffHunk] = field(default_factory=list)
 
     @property
@@ -111,6 +115,7 @@ class _FileBuilder:
             old_path=None if status is FileStatus.ADDED else self.old_path,
             new_path=None if status is FileStatus.DELETED else self.new_path,
             status=status,
+            is_binary=self.is_binary,
             hunks=tuple(self.hunks),
         )
 
@@ -173,6 +178,13 @@ class _Parser:
             # A copy leaves its source untouched, so the target is a new file.
             self._file.is_new = True
             self._file.new_path = line[len(_COPY_TO) :]
+        elif line.startswith(_BINARY_SUMMARY) and line.endswith(" differ"):
+            self._file.is_binary = True
+        elif line == _BINARY_PATCH:
+            # The payload is opaque base85 text. Skip it until the next file
+            # so none of it can be mistaken for a header.
+            self._file.is_binary = True
+            self._state = _State.BINARY_PATCH
 
     def _set_old_path(self, path: str | None) -> None:
         """Record the ``---`` path; ``/dev/null`` there means a new file."""
