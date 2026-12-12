@@ -219,6 +219,90 @@ Three decisions follow from that:
 - **No test contains a token-shaped literal.** GitHub push protection scans every commit, so fake credentials are assembled at run time by `tests/tokens.py`. `CONTRIBUTING.md` describes the rule.
 - preflight is run on its own staged diff before each commit. That is how two false positives were found and fixed during development: debugger calls inside string literals, and comments that mention TODO markers.
 
+## The benchmark
+
+The claim "few false positives" is cheap to make, so the repository contains the means to check it: a labelled dataset, a runner, and the published results in [benchmark/RESULTS.md](benchmark/RESULTS.md). This section says how it was built, in what order, and how far the numbers can be trusted.
+
+### What is measured
+
+Secret detection in pre-commit mode, and nothing else. The other rules (debug leftovers, TODO comments, file size, conflict markers, missing tests) have no comparable counterpart in a secret scanner and are not part of it.
+
+The dataset (`benchmark/cases.toml`) has 107 cases. Each case is one diff: a file that a change adds, or modifies in two cases. Every case has a label:
+
+- **secret** (47 cases): the change adds a credential that would have to be rotated if the commit were pushed. Provider tokens, private keys, passwords in URLs, generated values assigned to credential-like names, and credentials with no telling name at all.
+- **benign** (60 cases): nothing in the change is a live credential, however much it looks like one. Placeholders, references to secrets stored elsewhere, lockfile hashes, encoded blobs, public keys, random-looking identifiers, test fixtures, and ordinary code that talks about passwords.
+
+### How the tools are run
+
+`benchmark/workspace.py` creates one temporary repository and stages every case in its own directory (`c001/`, `c002/`, ...), keeping the file name the case specifies. The name matters, because scanners treat `package-lock.json` or `tests/` differently from source files. Each tool then checks the staged changes once:
+
+| Tool | Command | Notes |
+| --- | --- | --- |
+| git-preflight | `preflight check --format json` | No config file in the repository, so defaults apply. |
+| detect-secrets | `detect-secrets scan --no-verify` | Scans the tracked files, which are exactly the staged ones. |
+| gitleaks | `gitleaks protect --staged`, or `gitleaks git --pre-commit --staged` on newer releases | Its pre-commit mode. |
+
+Each tool uses its default rules: no custom patterns, no allowlists, no baseline. A tool that is not installed is skipped and listed as skipped.
+
+A case counts as flagged when a tool reports at least one secret in its file. Scoring whole cases, not findings, keeps tools comparable that split their reports differently. From that follow the usual numbers: precision (of the flagged cases, how many hold a secret), recall (of the secrets, how many were flagged) and F1.
+
+preflight appears twice. "Blocking findings" counts only errors (PF001 and PF002), which is what stops a commit. "All findings" also counts PF003 warnings. Publishing only the first would hide the false alarms of the entropy rule; publishing only the second would misstate what a developer is actually stopped by.
+
+### Fake secrets
+
+The dataset file contains no credential-shaped string. It stores templates such as `%%github_token%%`, and `benchmark/generate.py` builds the values when the file is loaded, from a prefix and a deterministic pseudo-random body. The values are identical on every run and every machine, and the run reports a fingerprint of the rendered dataset so that results from different checkouts can be compared. A test scans the raw file with preflight's own token patterns to make sure it stays free of literals.
+
+### The order in which things happened
+
+This matters more than the numbers, so it is stated exactly.
+
+1. The rules and their thresholds were written first. The entropy thresholds came from a small experiment with random strings and identifier-like strings, before any benchmark case existed.
+2. The dataset was written afterwards, by the same author, and every label was fixed before any tool was run on it.
+3. The first complete run produced the numbers that are published for preflight. **No rule, pattern, threshold or label was changed after seeing them.** The six secrets preflight misses are still missed.
+4. One thing was changed after the first run, and it concerns the competitor. detect-secrets verifies candidates online by default and drops those the provider rejects. All credentials in the dataset are synthetic, so it correctly dropped several and was scored as having missed them. It now runs with `--no-verify`. That moved it from 35 to 37 secrets found (recall 74.5% to 78.7%) and from 14 to 15 benign cases flagged (precision 71.4% to 71.2%).
+5. While the dataset file was being committed, preflight's own pre-commit check ran over the raw template file and reported template lines, for example an `api_key` assignment whose value is the template `%%random(32)%%`. Nothing was changed in response except that the file was added to this repository's ignore list. Those reports were about templates, not about the rendered cases the benchmark scores.
+
+If a rule is tuned against these cases in the future, the change and the numbers before and after belong in this section.
+
+### What the results do and do not show
+
+On this dataset preflight blocks 41 of 47 secrets and none of the 60 benign cases. detect-secrets 1.5.0 finds 37 secrets and flags 15 benign cases. The details, case by case, are in `benchmark/RESULTS.md`.
+
+Reasons to read those numbers with care:
+
+- **The author of the rules chose the cases.** That is the largest weakness. It is easy to pick cases, without meaning to, that one's own tool handles. Cases expected to defeat preflight were included on purpose (a PHP `define` call, a .NET connection string, `curl -u`, a bearer header, a Basic authorization header), and they do defeat it. A dataset assembled by someone else would be better evidence.
+- **Provider-token recall is close to circular.** The token generators are the same builders the unit tests use, so the 23 provider-format cases exercise patterns that were written for exactly those formats. Finding 23 of 23 shows the patterns work on their own definition of a token, not on tokens collected in the wild.
+- **The dataset is small.** With 47 secrets, one case is worth about two points of recall. Differences of a few points mean nothing.
+- **The content is synthetic and tidy.** Each case is a short file with one thing in it. Real diffs are larger and messier, and both false positives and misses are likelier there.
+- **Only defaults are measured.** detect-secrets is designed to be used with a baseline file that is audited once, after which its false positives stop recurring. The benchmark measures what a tool reports on first contact, which is where this project competes, but it is not how a team that has adopted detect-secrets experiences it.
+- **gitleaks was not measured.** The runner supports it, but it was not installed where the published results were produced, so there is no row for it. Run the benchmark with gitleaks on `PATH` to get one.
+- **One version of each tool.** Results are tied to the versions in the results file.
+- **Diff-awareness is not measured at all.** Every tool sees only new content in this setup. The property that preflight ignores old problems in a touched file, which is the reason for its design, is covered by the test suite and not by these numbers.
+
+Where the other tool does better: detect-secrets finds the unnamed HMAC key (`hmac-key-unnamed-python`), which preflight reports only as a warning, so it is not among the findings that block. And the three false alarms that preflight's warnings produce (a public JWKS, a Stripe publishable key, a reCAPTCHA site key) show the limit of the entropy rule: a public identifier can be as random as a secret.
+
+### What preflight misses, and why
+
+| Case | Why it is missed |
+| --- | --- |
+| `php-define-password` | The credential name and its value are two arguments of a call, not an assignment. |
+| `csharp-connection-string` | `Password=...;` sits inside a larger quoted string, so the value is not the whole literal. |
+| `curl-bearer-header`, `basic-auth-header-js` | The secret follows `Bearer` or `Basic` inside a header string, with no assignment and extra characters around it. |
+| `curl-basic-auth` | `user:password` after `-u` has neither a name nor a known format. |
+| `hmac-key-unnamed-python` | No telling name and no known format; only the entropy rule sees it, as a warning. |
+
+These are recorded as known gaps, not fixed, so that the published numbers stay a measurement of rules that were written without the dataset in view.
+
+### Reproducing it
+
+```console
+pip install -e ".[dev,bench]"
+python -m benchmark            # print the summary
+python -m benchmark --write    # regenerate benchmark/RESULTS.md
+```
+
+A test compares preflight's rows in `benchmark/RESULTS.md` with a fresh run and fails when they differ, so a change to a rule or to the dataset cannot be merged with stale results.
+
 ## Known limitations
 
 - Secrets already in history are out of scope.
