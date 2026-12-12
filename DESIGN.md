@@ -174,8 +174,8 @@ A tool that finds a secret must not spread it. Every snippet in every output for
 
 ## The other rules
 
-- **PF004 debugger statements, PF005 debug output.** Patterns are grouped by file extension, because `print(` is debugging in Python and nothing special elsewhere. Full-line comments are skipped. A match inside a string literal that opens and closes on the same line is skipped too: tests and error messages quote code. Rust only treats `"` as a string quote, since `'` also starts a lifetime.
-- **PF006 TODO comments.** The marker must lead the comment or be written as a label (`TODO:`, `FIXME(name)`). A comment that only mentions the word is prose. This is the convention pylint and ESLint use.
+- **PF004 debugger statements, PF005 debug output.** Patterns are grouped by file extension, because `print(` is debugging in Python and nothing special elsewhere. Full-line comments are skipped. A match inside a string literal that opens on the same line is skipped too: tests and error messages quote code. Which characters open a string depends on the file type (`rules/lexing.py`): Rust and the C family only treat `"` as a string quote, since `'` also starts a lifetime or a character, and prose files have no quotes at all, since an apostrophe there is punctuation.
+- **PF006 TODO comments.** The marker must lead the comment or be written as a label (`TODO:`, `FIXME(name)`). A comment that only mentions the word is prose. This is the convention pylint and ESLint use. Comment syntax inside a string literal is not a comment, so a test that quotes `# TODO: ...` as sample input is left alone.
 - **PF007 large files, PF008 binary files.** Sizes come from git (`cat-file --batch-check`) for staged content, not from the working tree, so the check sees what will be committed. Common asset types (images, fonts) are allowed as binaries.
 - **PF009 conflict markers.** `<<<<<<<` and `>>>>>>>` at the start of a line are reported. A bare `=======` is reported only if the same file also adds one of the others, because it is also a Markdown and reStructuredText heading underline.
 - **PF010 missing tests.** A new source file is matched against the test files in the same change by normalised name (`cart.py` matches `test_cart.py`, `cart_test.go`, `Cart.spec.ts`). It is a warning: the rule cannot know that an existing test already covers the file.
@@ -217,7 +217,7 @@ Three decisions follow from that:
 - **Rule tests** always pair lines that must be reported with similar lines that must not.
 - **CLI tests** run in-process for speed, and the end-to-end tests start `python -m preflight` as a child process in temporary repositories to check exit codes and streams as a hook would see them.
 - **No test contains a token-shaped literal.** GitHub push protection scans every commit, so fake credentials are assembled at run time by `tests/tokens.py`. `CONTRIBUTING.md` describes the rule.
-- preflight is run on its own staged diff before each commit. That is how two false positives were found and fixed during development: debugger calls inside string literals, and comments that mention TODO markers.
+- preflight is run on its own staged diff before each commit. That is how two false positives were found and fixed during development: debugger calls inside string literals, and comments that mention TODO markers. Checking the whole history at the end (`preflight check --branch <first commit>`) found a third, TODO markers quoted inside string literals, which accounted for all 38 warnings of that run.
 
 ## The benchmark
 
@@ -308,7 +308,7 @@ A test compares preflight's rows in `benchmark/RESULTS.md` with a fresh run and 
 - Secrets already in history are out of scope.
 - `--all` and `--unstaged` do not see untracked files.
 - Combined diffs of unmerged paths are skipped.
-- Multi-line strings and block comments are not tracked across lines.
+- Multi-line strings and block comments are not tracked across lines. A debug call or a TODO marker on a line inside a triple-quoted string is still reported, because the string opened on an earlier line.
 - A password made of ordinary words without a telling name is not detected. Neither is a bare hex secret without one.
 - PF002 and PF003 skip test paths and lockfiles, so an unknown-format secret pasted into a test is missed.
 - A quoted base64 blob of 32 to 100 characters with no explaining word on the line can be a PF003 false positive.
