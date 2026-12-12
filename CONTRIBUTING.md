@@ -82,3 +82,19 @@ History is part of the project. Please keep to these rules:
 5. Document the rule in the table in `README.md`. The starter config written by `preflight init` lists rules from the registry, so it updates itself.
 
 A rule should only ever report something the author of the change can act on. If a pattern cannot tell a real problem from a harmless look-alike, make it a warning, or leave it out.
+
+## Changing secret detection or the benchmark
+
+A change to a secret pattern, a threshold or the placeholder filter moves the benchmark numbers, and so does a new case in `benchmark/cases.toml`. Regenerate the results and commit them in the same change:
+
+```console
+pip install -e ".[dev,bench]"
+python -m benchmark --write
+```
+
+A test fails when `benchmark/RESULTS.md` no longer matches a fresh run of preflight.
+
+Two rules keep the benchmark worth reading:
+
+- **Say so when you tune.** If a rule changes because of what the benchmark showed, record the change and the numbers before and after in the benchmark section of `DESIGN.md`. A reader has to be able to tell a measurement from a fit.
+- **Label first, run second.** Decide whether a new case is a secret before running any tool on it, and never change a label because a tool disagreed with it. New cases use the `%%name%%` templates from `benchmark/generate.py`, so the file never holds a token-shaped string.
