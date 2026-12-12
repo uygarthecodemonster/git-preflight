@@ -8,6 +8,7 @@ import pytest
 
 from benchmark.creddata import CredData, CredDataError, LabelledFile, load_creddata
 from benchmark.external import (
+    BATCH_TIMEOUT_SECONDS,
     TOOL_NAMES,
     ExternalRun,
     ToolRun,
@@ -20,6 +21,7 @@ from benchmark.external import (
 from benchmark.tools import (
     PREFLIGHT_ALL,
     PREFLIGHT_BLOCKING,
+    TIMEOUT_SECONDS,
     Location,
     ToolFailure,
     ToolResult,
@@ -199,18 +201,26 @@ class TestScan:
     def test_a_failing_tool_does_not_stop_the_others(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def broken(repo: Path) -> tuple[ToolResult, ToolResult]:
+        limits: list[float] = []
+
+        def broken(repo: Path, *, timeout: float) -> tuple[ToolResult, ToolResult]:
+            limits.append(timeout)
             raise ToolFailure("boom")
 
+        def gitleaks(repo: Path, *, timeout: float) -> ToolResult:
+            limits.append(timeout)
+            return ToolResult("gitleaks", flagged_paths=())
+
+        def detect_secrets(repo: Path, *, timeout: float) -> ToolResult:
+            limits.append(timeout)
+            return ToolResult("detect-secrets", skipped="not installed")
+
         monkeypatch.setattr("benchmark.external.run_preflight_views", broken)
-        monkeypatch.setattr(
-            "benchmark.external.run_gitleaks", lambda repo: ToolResult("gitleaks", flagged_paths=())
-        )
-        monkeypatch.setattr(
-            "benchmark.external.run_detect_secrets",
-            lambda repo: ToolResult("detect-secrets", skipped="not installed"),
-        )
+        monkeypatch.setattr("benchmark.external.run_gitleaks", gitleaks)
+        monkeypatch.setattr("benchmark.external.run_detect_secrets", detect_secrets)
         results = scan(tmp_path)
+        assert limits == [BATCH_TIMEOUT_SECONDS] * 3
+        assert BATCH_TIMEOUT_SECONDS > TIMEOUT_SECONDS
         assert [(result.name, result.skipped) for result in results] == [
             (PREFLIGHT_BLOCKING, "failed: boom"),
             (PREFLIGHT_ALL, "failed: boom"),

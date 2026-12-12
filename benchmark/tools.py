@@ -22,7 +22,8 @@ from typing import Any
 from benchmark.workspace import git_environment
 
 SECRET_RULES = frozenset({"PF001", "PF002", "PF003"})
-_TIMEOUT_SECONDS = 300
+# Generous for the synthetic benchmark, where every tool is done in seconds.
+TIMEOUT_SECONDS = 300.0
 
 
 @dataclass(frozen=True, order=True)
@@ -64,7 +65,9 @@ class ToolFailure(RuntimeError):
     """A tool ran but its output could not be used."""
 
 
-def _run(command: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def _run(
+    command: Sequence[str], cwd: Path, timeout: float = TIMEOUT_SECONDS
+) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
             list(command),
@@ -74,7 +77,7 @@ def _run(command: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=_TIMEOUT_SECONDS,
+            timeout=timeout,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
@@ -119,9 +122,9 @@ PREFLIGHT_BLOCKING = "git-preflight (blocking findings)"
 PREFLIGHT_ALL = "git-preflight (all findings)"
 
 
-def _preflight_report(repo: Path) -> str:
+def _preflight_report(repo: Path, timeout: float = TIMEOUT_SECONDS) -> str:
     command = [sys.executable, "-m", "preflight", "check", "--format", "json"]
-    completed = _run(command, repo)
+    completed = _run(command, repo, timeout)
     if completed.returncode not in (0, 1):
         raise ToolFailure(f"preflight exited with {completed.returncode}: {completed.stderr}")
     return completed.stdout
@@ -146,13 +149,15 @@ def run_preflight(repo: Path, *, blocking_only: bool) -> ToolResult:
     return _preflight_result(_preflight_report(repo), blocking_only=blocking_only)
 
 
-def run_preflight_views(repo: Path) -> tuple[ToolResult, ToolResult]:
+def run_preflight_views(
+    repo: Path, *, timeout: float = TIMEOUT_SECONDS
+) -> tuple[ToolResult, ToolResult]:
     """Both views of one preflight run: blocking findings, then all findings.
 
     The two differ only in which findings of the same report are counted, so
     a large change does not have to be checked twice.
     """
-    report = _preflight_report(repo)
+    report = _preflight_report(repo, timeout)
     return (
         _preflight_result(report, blocking_only=True),
         _preflight_result(report, blocking_only=False),
@@ -180,7 +185,7 @@ def locate_detect_secrets(text: str) -> list[Location]:
     )
 
 
-def run_detect_secrets(repo: Path) -> ToolResult:
+def run_detect_secrets(repo: Path, *, timeout: float = TIMEOUT_SECONDS) -> ToolResult:
     """``detect-secrets scan`` over the files git tracks, staged ones included.
 
     Online verification is switched off, which is the one departure from the
@@ -193,7 +198,8 @@ def run_detect_secrets(repo: Path) -> ToolResult:
     name = "detect-secrets"
     if importlib.util.find_spec("detect_secrets") is None:
         return ToolResult(name, skipped="not installed (pip install detect-secrets)")
-    completed = _run([sys.executable, "-m", "detect_secrets", "scan", "--no-verify"], repo)
+    command = [sys.executable, "-m", "detect_secrets", "scan", "--no-verify"]
+    completed = _run(command, repo, timeout)
     if completed.returncode != 0:
         raise ToolFailure(f"detect-secrets exited with {completed.returncode}: {completed.stderr}")
     return ToolResult(
@@ -235,7 +241,7 @@ def gitleaks_version(executable: str, repo: Path) -> str | None:
     return completed.stdout.strip().removeprefix("v") or None
 
 
-def run_gitleaks(repo: Path) -> ToolResult:
+def run_gitleaks(repo: Path, *, timeout: float = TIMEOUT_SECONDS) -> ToolResult:
     """gitleaks on the staged changes, the way its pre-commit hook runs it.
 
     Releases up to 8.18 call this ``protect --staged``; later ones call it
@@ -253,7 +259,7 @@ def run_gitleaks(repo: Path) -> ToolResult:
         variants = (["protect", "--staged"], ["git", "--pre-commit", "--staged"])
         errors: list[str] = []
         for variant in variants:
-            completed = _run([executable, *variant, *options], repo)
+            completed = _run([executable, *variant, *options], repo, timeout)
             if completed.returncode == 0 and report.is_file():
                 text = report.read_text(encoding="utf-8")
                 return ToolResult(

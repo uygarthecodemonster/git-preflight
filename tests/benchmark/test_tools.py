@@ -6,6 +6,7 @@ import importlib.util
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -171,7 +172,9 @@ class TestRunGitleaks:
         """Replace the subprocess call with a stand-in for one gitleaks generation."""
         calls: list[list[str]] = []
 
-        def run(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+        def run(
+            command: list[str], cwd: Path, timeout: float = 0
+        ) -> subprocess.CompletedProcess[str]:
             calls.append(command)
             if command[1] == "version":
                 return subprocess.CompletedProcess(command, 0, "v8.21.2\n", "")
@@ -238,6 +241,11 @@ class TestRunAll:
         with pytest.raises(ToolFailure, match="could not run"):
             tools._run(["definitely-not-a-real-program-xyz"], tmp_path)
 
+    def test_a_tool_that_exceeds_its_time_limit_is_a_tool_failure(self, tmp_path: Path) -> None:
+        sleeper = [sys.executable, "-c", "import time; time.sleep(30)"]
+        with pytest.raises(ToolFailure, match="timed out"):
+            tools._run(sleeper, tmp_path, timeout=0.5)
+
 
 def test_detect_secrets_is_run_offline(staged_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Verification would send the dataset's values to provider APIs."""
@@ -245,9 +253,11 @@ def test_detect_secrets_is_run_offline(staged_repo: Path, monkeypatch: pytest.Mo
     commands: list[list[str]] = []
     real_run = tools._run
 
-    def spy(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    def spy(
+        command: list[str], cwd: Path, timeout: float = tools.TIMEOUT_SECONDS
+    ) -> subprocess.CompletedProcess[str]:
         commands.append(list(command))
-        return real_run(command, cwd)
+        return real_run(command, cwd, timeout)
 
     monkeypatch.setattr(tools, "_run", spy)
     run_detect_secrets(staged_repo)

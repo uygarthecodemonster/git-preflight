@@ -32,9 +32,13 @@ from benchmark.tools import (
 )
 from benchmark.workspace import stage_copies
 
-# Small enough for the slowest tool to finish one batch well inside its time
-# limit, large enough that start-up time does not dominate.
-BATCH_BYTES = 24 * 1024 * 1024
+# Large enough that start-up time does not dominate, small enough that one
+# slow batch does not hold up the rest for long.
+BATCH_BYTES = 8 * 1024 * 1024
+# A batch is far more than anyone stages for one commit, and several run at
+# once. The limit only has to catch a tool that hangs. A limit that a slow
+# but working tool can hit would turn its speed into missed credentials.
+BATCH_TIMEOUT_SECONDS = 3600.0
 TOOL_NAMES = (PREFLIGHT_BLOCKING, PREFLIGHT_ALL, "gitleaks", "detect-secrets")
 _FAILED = "failed: "
 
@@ -100,11 +104,13 @@ def _guarded(names: Sequence[str], run: Callable[[], Sequence[ToolResult]]) -> l
         return [ToolResult(name, skipped=f"{_FAILED}{error}") for name in names]
 
 
-def scan(repo: Path) -> list[ToolResult]:
+def scan(repo: Path, timeout: float = BATCH_TIMEOUT_SECONDS) -> list[ToolResult]:
     """Run every tool once on the staged changes of ``repo``."""
-    results = _guarded((PREFLIGHT_BLOCKING, PREFLIGHT_ALL), lambda: run_preflight_views(repo))
-    results += _guarded(("gitleaks",), lambda: [run_gitleaks(repo)])
-    results += _guarded(("detect-secrets",), lambda: [run_detect_secrets(repo)])
+    results = _guarded(
+        (PREFLIGHT_BLOCKING, PREFLIGHT_ALL), lambda: run_preflight_views(repo, timeout=timeout)
+    )
+    results += _guarded(("gitleaks",), lambda: [run_gitleaks(repo, timeout=timeout)])
+    results += _guarded(("detect-secrets",), lambda: [run_detect_secrets(repo, timeout=timeout)])
     return results
 
 
