@@ -21,7 +21,8 @@ def percent(value: float | None) -> str:
     return "n/a" if value is None else f"{value * 100:.1f}%"
 
 
-def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
+def table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
+    """A Markdown table."""
     lines = ["| " + " | ".join(header) + " |", "| " + " | ".join("---" for _ in header) + " |"]
     lines += ["| " + " | ".join(row) + " |" for row in rows]
     return "\n".join(lines)
@@ -47,7 +48,7 @@ def summary_table(benchmark: Benchmark) -> str:
                 str(result.true_negatives),
             ]
         )
-    return _table(header, rows)
+    return table(header, rows)
 
 
 def _setup_section(benchmark: Benchmark) -> str:
@@ -73,7 +74,7 @@ def _setup_section(benchmark: Benchmark) -> str:
             "- TP: secret flagged. FN: secret missed. FP: benign case flagged. TN: benign case "
             "left alone.",
             "",
-            _table(["Tool", "Version", "Command", "Status"], rows),
+            table(["Tool", "Version", "Command", "Status"], rows),
         ]
     )
 
@@ -90,7 +91,7 @@ def _category_table(
         row = [category, str(len(members))]
         row += [str(sum(counted(case, outcome) for case in members)) for outcome in benchmark.ran]
         rows.append(row)
-    return _table(header, rows)
+    return table(header, rows)
 
 
 def _category_section(benchmark: Benchmark) -> str:

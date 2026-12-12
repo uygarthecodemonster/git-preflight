@@ -1,0 +1,176 @@
+"""Tests for the CredData results document and its command line."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from benchmark import __main__ as cli
+from benchmark.creddata import CredData, LabelledFile, Span, split_of
+from benchmark.external import ExternalRun, ToolRun
+from benchmark.external_report import (
+    CATEGORY_MINIMUM,
+    category_table,
+    file_table,
+    line_table,
+    render_external,
+    split_table,
+)
+from benchmark.tools import Location
+from tests import tokens
+from tests.benchmark.test_creddata import row, write_dataset
+
+SOURCE = LabelledFile(
+    path="data/aaaa0001/src/a.py",
+    repo="aaaa0001",
+    size=10,
+    secrets=(Span(3, 3, ("Password",)), Span(8, 8, ("Token",))),
+    others=(Span(20, 20, ("Key",)),),
+)
+CLEAN = LabelledFile(
+    path="data/bbbb0002/src/b.go", repo="bbbb0002", size=10, others=(Span(5, 5, ("Key",)),)
+)
+DATASET = CredData(
+    root=Path("unused"),
+    files=(SOURCE, CLEAN),
+    missing_files=2,
+    revision="0123456789abcdef",
+    fingerprint="feedfacecafe",
+)
+ALPHA = ToolRun(
+    "alpha",
+    version="1.2.3",
+    command="alpha scan",
+    locations=frozenset(
+        {Location.at(SOURCE.path, 3), Location.at(SOURCE.path, 20), Location.at(CLEAN.path, 9)}
+    ),
+)
+BETA = ToolRun("beta", version="2.0", command="beta scan", failed_batches=1, failure="failed: x")
+MISSING = ToolRun("gitleaks", skipped="not installed (https://example.com)")
+RUN = ExternalRun(DATASET, (ALPHA, BETA, MISSING), batches=4)
+
+
+def test_file_table_scores_whole_files() -> None:
+    assert file_table(RUN).splitlines()[2:] == [
+        "| alpha | 50.0% | 100.0% | 66.7% | 100.0% | 1 | 1 | 0 | 0 |",
+        "| beta | n/a | 0.0% | n/a | 0.0% | 0 | 0 | 1 | 1 |",
+    ]
+
+
+def test_line_table_separates_labelled_and_unlabelled_reports() -> None:
+    assert line_table(RUN).splitlines()[2:] == [
+        "| alpha | 33.3% | 50.0% | 50.0% | 40.0% | 1 | 1 | 1 | 1 | 1 |",
+        "| beta | n/a | n/a | 0.0% | n/a | 0 | 2 | 0 | 0 | 0 |",
+    ]
+
+
+def test_split_table_has_a_row_per_split_and_tool() -> None:
+    rows = split_table(RUN).splitlines()[2:]
+    assert [row.split(" | ")[0:2] for row in rows] == [
+        ["| tuning", "alpha"],
+        ["| tuning", "beta"],
+        ["| held-out", "alpha"],
+        ["| held-out", "beta"],
+    ]
+    found = dict.fromkeys(("tuning", "held-out"), 0)
+    found[split_of(SOURCE.repo)] += 1
+    for line in rows:
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if cells[1] == "alpha":
+            assert int(cells[6]) == found[cells[0]]
+
+
+def test_small_categories_are_left_out() -> None:
+    assert category_table(RUN).splitlines()[2:] == []
+    many = tuple(Span(line, line, ("Password",)) for line in range(1, CATEGORY_MINIMUM + 1))
+    big = LabelledFile(path="data/aaaa0001/src/big.py", repo="aaaa0001", size=1, secrets=many)
+    hits = frozenset(Location.at(big.path, line) for line in range(1, 26))
+    run = ExternalRun(
+        CredData(Path("unused"), (big, SOURCE), 0, None, "x"),
+        (ToolRun("alpha", locations=hits),),
+        batches=1,
+    )
+    assert category_table(run).splitlines()[2:] == [
+        f"| Password | {CATEGORY_MINIMUM + 1} | 24.8% |"
+    ]
+
+
+class TestDocument:
+    TEXT = render_external(RUN)
+
+    def test_names_the_dataset_and_cites_it(self) -> None:
+        assert "revision: `0123456789abcdef`, label fingerprint `feedfacecafe`" in self.TEXT
+        assert "https://github.com/Samsung/CredData" in self.TEXT
+        assert "2 labelled files: 1 with at least one line labelled as a credential" in self.TEXT
+        assert "2 labelled credentials" in self.TEXT
+        assert "2 files named in the labels were not on disk" in self.TEXT
+
+    def test_every_tool_has_a_status(self) -> None:
+        assert "| alpha | 1.2.3 | `alpha scan` | ran |" in self.TEXT
+        assert "| beta | 2.0 | `beta scan` | ran, but failed on 1 of 4 batches |" in self.TEXT
+        assert "| gitleaks | - | - | skipped: not installed (https://example.com) |" in self.TEXT
+
+    def test_skipped_tools_have_no_result_rows(self) -> None:
+        assert "| gitleaks |" not in self.TEXT.split("## By file")[1]
+
+    def test_no_dataset_path_or_content_is_in_the_document(self) -> None:
+        assert SOURCE.path not in self.TEXT
+        assert "data/" not in self.TEXT
+
+    def test_no_tool_ran(self) -> None:
+        text = render_external(ExternalRun(DATASET, (MISSING,), batches=4))
+        assert "## By file" not in text
+        assert "skipped: not installed" in text
+
+    def test_ends_with_one_newline(self) -> None:
+        assert self.TEXT.endswith("\n")
+        assert not self.TEXT.endswith("\n\n")
+
+
+class TestCommandLine:
+    @pytest.fixture
+    def results(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+        target = tmp_path / "RESULTS-CREDDATA.md"
+        monkeypatch.setattr(cli, "CREDDATA_RESULTS_PATH", target)
+        return target
+
+    @pytest.fixture
+    def dataset(self, tmp_path: Path) -> Path:
+        return write_dataset(
+            tmp_path / "CredData",
+            {"aaaa0001": [row("data/aaaa0001/src/f1.py", 2, 2, "T", "Token")]},
+            {"data/aaaa0001/src/f1.py": f'NAME = 1\nKEY = "{tokens.github_token()}"\n'},
+        )
+
+    def test_runs_the_tools_and_prints_line_scores(
+        self, dataset: Path, results: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert cli.main(["--creddata", str(dataset)]) == 0
+        output = capsys.readouterr().out
+        assert "batch 1 of 1" in output
+        assert "CredData: 1 labelled credentials" in output
+        assert "100.0%" in output
+        assert not results.exists()
+
+    def test_write_creates_the_results_file(self, dataset: Path, results: Path) -> None:
+        assert cli.main(["--creddata", str(dataset), "--write", "--jobs", "2"]) == 0
+        text = results.read_text(encoding="utf-8")
+        assert text.startswith("# Results on CredData")
+        assert tokens.github_token() not in text
+
+    def test_a_directory_that_is_not_the_dataset_is_an_error(
+        self, tmp_path: Path, results: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert cli.main(["--creddata", str(tmp_path)]) == 2
+        assert "benchmark: error:" in capsys.readouterr().out
+        assert not results.exists()
+
+    def test_failed_and_skipped_tools_are_named(
+        self, monkeypatch: pytest.MonkeyPatch, dataset: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.setattr(cli, "run_external", lambda dataset, **options: RUN)
+        assert cli.main(["--creddata", str(dataset)]) == 0
+        output = " ".join(capsys.readouterr().out.split())
+        assert "Skipped gitleaks: not installed" in output
+        assert "beta failed on 1 of 4 batches: failed: x" in output
