@@ -1,0 +1,30 @@
+"""Builds token-shaped strings at test time.
+
+No file in this repository may contain a literal that looks like a real
+credential: GitHub push protection would reject the push, and scanners would
+flag the project itself. Every fake secret is therefore assembled here from a
+prefix and a deterministic pseudo-random body.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import string
+
+ALNUM = string.ascii_letters + string.digits
+BASE32 = string.ascii_uppercase + "234567"
+
+
+def pseudo_random(length: int, alphabet: str = ALNUM, seed: str = "0") -> str:
+    """Characters derived from SHA-256: stable across runs and Python versions."""
+    chars: list[str] = []
+    counter = 0
+    while len(chars) < length:
+        digest = hashlib.sha256(f"{seed}:{counter}".encode()).digest()
+        chars.extend(alphabet[byte % len(alphabet)] for byte in digest)
+        counter += 1
+    return "".join(chars[:length])
+
+
+def aws_access_key_id(seed: str = "0", prefix: str = "AKIA") -> str:
+    return prefix + pseudo_random(16, BASE32, seed)
