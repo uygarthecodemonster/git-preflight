@@ -7,22 +7,48 @@ matters because diff content can look exactly like diff syntax.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, auto
 
-from preflight.models import DiffFile, FileStatus
+from preflight.models import DiffFile, DiffHunk, FileStatus
 
 _FILE_START = "diff --git "
 _OLD_PATH = "--- "
 _NEW_PATH = "+++ "
+_HUNK_START = "@@ -"
+_HUNK_RANGE_END = " @@"
 _DEV_NULL = "/dev/null"
 # git's default prefixes plus the ones used by diff.mnemonicPrefix.
 _PATH_PREFIXES = ("a/", "b/", "c/", "i/", "o/", "w/")
 
 
+class DiffParseError(ValueError):
+    """Raised when the input is not something ``git diff`` would print."""
+
+
 class _State(Enum):
     PREAMBLE = auto()  # before the first file header
-    FILE_HEADER = auto()  # between "diff --git" and the first hunk
+    FILE_HEADER = auto()  # inside a file, outside any hunk body
+
+
+@dataclass
+class _HunkBuilder:
+    """Mutable scratch space for the hunk currently being parsed."""
+
+    old_start: int
+    old_count: int
+    new_start: int
+    new_count: int
+    header: str
+
+    def build(self) -> DiffHunk:
+        return DiffHunk(
+            old_start=self.old_start,
+            old_count=self.old_count,
+            new_start=self.new_start,
+            new_count=self.new_count,
+            header=self.header,
+        )
 
 
 @dataclass
@@ -31,12 +57,14 @@ class _FileBuilder:
 
     old_path: str | None = None
     new_path: str | None = None
+    hunks: list[DiffHunk] = field(default_factory=list)
 
     def build(self) -> DiffFile:
         return DiffFile(
             old_path=self.old_path,
             new_path=self.new_path,
             status=FileStatus.MODIFIED,
+            hunks=tuple(self.hunks),
         )
 
 
@@ -69,10 +97,47 @@ class _Parser:
 
     def _feed_file_header(self, line: str) -> None:
         assert self._file is not None
-        if line.startswith(_OLD_PATH):
+        if line.startswith(_HUNK_START):
+            self._file.hunks.append(_parse_hunk_header(line).build())
+        elif self._file.hunks:
+            # Path lines only exist before the first hunk. After it, a line
+            # starting with "--- " is removed content, not a header.
+            return
+        elif line.startswith(_OLD_PATH):
             self._file.old_path = _strip_prefix(line[len(_OLD_PATH) :])
         elif line.startswith(_NEW_PATH):
             self._file.new_path = _strip_prefix(line[len(_NEW_PATH) :])
+
+
+def _parse_hunk_header(line: str) -> _HunkBuilder:
+    """Parse ``@@ -<old>[,<count>] +<new>[,<count>] @@[ <section>]``."""
+    end = line.find(_HUNK_RANGE_END, len(_HUNK_START))
+    if end == -1:
+        raise DiffParseError(f"malformed hunk header: {line!r}")
+    old_range, separator, new_range = line[len(_HUNK_START) : end].partition(" +")
+    if not separator:
+        raise DiffParseError(f"malformed hunk header: {line!r}")
+    old_start, old_count = _parse_range(old_range, line)
+    new_start, new_count = _parse_range(new_range, line)
+    return _HunkBuilder(
+        old_start=old_start,
+        old_count=old_count,
+        new_start=new_start,
+        new_count=new_count,
+        header=line,
+    )
+
+
+def _parse_range(text: str, line: str) -> tuple[int, int]:
+    """Parse ``<start>[,<count>]``; git omits the count when it is 1."""
+    start, separator, count = text.partition(",")
+    if not _is_number(start) or (separator and not _is_number(count)):
+        raise DiffParseError(f"malformed hunk range {text!r} in: {line!r}")
+    return int(start), int(count) if separator else 1
+
+
+def _is_number(text: str) -> bool:
+    return text.isascii() and text.isdigit()
 
 
 def _strip_prefix(path: str) -> str | None:

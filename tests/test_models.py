@@ -19,7 +19,7 @@ def _hunk() -> DiffHunk:
         old_count=2,
         new_start=1,
         new_count=3,
-        header="def main():",
+        header="@@ -1,2 +1,3 @@ def main():",
         lines=(
             _line(LineType.CONTEXT, "a", 1, 1),
             _line(LineType.REMOVED, "b", 2, None),

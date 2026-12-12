@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import pytest
+
 from preflight.models import FileStatus
-from preflight.parser import parse_diff
+from preflight.parser import DiffParseError, parse_diff
 
 MODIFIED = """\
 diff --git a/src/app.py b/src/app.py
@@ -60,3 +62,50 @@ class TestFileHeaders:
         (file,) = parse_diff(diff)
         assert file.old_path == "app.py"
         assert file.new_path == "app.py"
+
+
+class TestHunkHeaders:
+    def test_ranges_are_parsed(self) -> None:
+        (file,) = parse_diff(MODIFIED)
+        (hunk,) = file.hunks
+        assert (hunk.old_start, hunk.old_count) == (1, 3)
+        assert (hunk.new_start, hunk.new_count) == (1, 4)
+
+    def test_header_keeps_the_raw_line_with_its_section(self) -> None:
+        diff = MODIFIED.replace("@@ -1,3 +1,4 @@", "@@ -1,3 +1,4 @@ def main():")
+        (file,) = parse_diff(diff)
+        assert file.hunks[0].header == "@@ -1,3 +1,4 @@ def main():"
+
+    def test_omitted_counts_default_to_one(self) -> None:
+        diff = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n"
+        (file,) = parse_diff(diff)
+        (hunk,) = file.hunks
+        assert (hunk.old_start, hunk.old_count) == (1, 1)
+        assert (hunk.new_start, hunk.new_count) == (1, 1)
+
+    def test_zero_counts_are_kept(self) -> None:
+        diff = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -0,0 +1,2 @@\n+a\n+b\n"
+        (file,) = parse_diff(diff)
+        (hunk,) = file.hunks
+        assert (hunk.old_start, hunk.old_count) == (0, 0)
+        assert (hunk.new_start, hunk.new_count) == (1, 2)
+
+    def test_every_hunk_header_starts_a_hunk(self) -> None:
+        diff = MODIFIED + "@@ -40,2 +41,3 @@ def helper():\n     return 1\n+\n \n"
+        (file,) = parse_diff(diff)
+        assert [hunk.new_start for hunk in file.hunks] == [1, 41]
+
+    @pytest.mark.parametrize(
+        "header",
+        [
+            "@@ -1,3 +1,4",
+            "@@ -1,3 @@",
+            "@@ -a,3 +1,4 @@",
+            "@@ -1,x +1,4 @@",
+            "@@ -1,3 +,4 @@",
+        ],
+    )
+    def test_malformed_headers_are_rejected(self, header: str) -> None:
+        diff = f"diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n{header}\n"
+        with pytest.raises(DiffParseError, match="malformed hunk"):
+            parse_diff(diff)

@@ -50,7 +50,10 @@ class DiffLine:
 
 @dataclass(frozen=True, slots=True)
 class DiffHunk:
-    """A contiguous block of changes, introduced by an ``@@`` header."""
+    """A contiguous block of changes.
+
+    ``header`` is the raw ``@@ -1,2 +1,3 @@ section`` line that introduced it.
+    """
 
     old_start: int
     old_count: int
