@@ -17,6 +17,8 @@ _OLD_PATH = "--- "
 _NEW_PATH = "+++ "
 _HUNK_START = "@@ -"
 _HUNK_RANGE_END = " @@"
+_NEW_FILE = "new file mode "
+_DELETED_FILE = "deleted file mode "
 _DEV_NULL = "/dev/null"
 # git's default prefixes plus the ones used by diff.mnemonicPrefix.
 _PATH_PREFIXES = ("a/", "b/", "c/", "i/", "o/", "w/")
@@ -85,13 +87,24 @@ class _FileBuilder:
 
     old_path: str | None = None
     new_path: str | None = None
+    is_new: bool = False
+    is_deleted: bool = False
     hunks: list[DiffHunk] = field(default_factory=list)
 
+    @property
+    def status(self) -> FileStatus:
+        if self.is_new:
+            return FileStatus.ADDED
+        if self.is_deleted:
+            return FileStatus.DELETED
+        return FileStatus.MODIFIED
+
     def build(self) -> DiffFile:
+        status = self.status
         return DiffFile(
-            old_path=self.old_path,
-            new_path=self.new_path,
-            status=FileStatus.MODIFIED,
+            old_path=None if status is FileStatus.ADDED else self.old_path,
+            new_path=None if status is FileStatus.DELETED else self.new_path,
+            status=status,
             hunks=tuple(self.hunks),
         )
 
@@ -137,9 +150,29 @@ class _Parser:
             # starting with "--- " is removed content, not a header.
             return
         elif line.startswith(_OLD_PATH):
-            self._file.old_path = _strip_prefix(line[len(_OLD_PATH) :])
+            self._set_old_path(_strip_prefix(line[len(_OLD_PATH) :]))
         elif line.startswith(_NEW_PATH):
-            self._file.new_path = _strip_prefix(line[len(_NEW_PATH) :])
+            self._set_new_path(_strip_prefix(line[len(_NEW_PATH) :]))
+        elif line.startswith(_NEW_FILE):
+            self._file.is_new = True
+        elif line.startswith(_DELETED_FILE):
+            self._file.is_deleted = True
+
+    def _set_old_path(self, path: str | None) -> None:
+        """Record the ``---`` path; ``/dev/null`` there means a new file."""
+        assert self._file is not None
+        if path is None:
+            self._file.is_new = True
+        else:
+            self._file.old_path = path
+
+    def _set_new_path(self, path: str | None) -> None:
+        """Record the ``+++`` path; ``/dev/null`` there means a deletion."""
+        assert self._file is not None
+        if path is None:
+            self._file.is_deleted = True
+        else:
+            self._file.new_path = path
 
     def _feed_hunk_body(self, line: str) -> bool:
         """Consume one body line. Return False if the hunk ended before it.

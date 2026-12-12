@@ -236,3 +236,69 @@ class TestHunkBodies:
             ("calc.py", 2),
             ("src/app.py", 1),
         ]
+
+
+ADDED = """\
+diff --git a/src/new_module.py b/src/new_module.py
+new file mode 100644
+index 0000000..3b18e51
+--- /dev/null
++++ b/src/new_module.py
+@@ -0,0 +1,2 @@
++def hello():
++    return "hello"
+"""
+
+DELETED = """\
+diff --git a/src/legacy.py b/src/legacy.py
+deleted file mode 100644
+index 3b18e51..0000000
+--- a/src/legacy.py
++++ /dev/null
+@@ -1,2 +0,0 @@
+-def hello():
+-    return "hello"
+"""
+
+EMPTY_FILE_HEADER = "diff --git a/pkg/__init__.py b/pkg/__init__.py\n"
+
+
+class TestAddedAndDeletedFiles:
+    def test_added_file_has_no_old_path(self) -> None:
+        (file,) = parse_diff(ADDED)
+        assert file.status is FileStatus.ADDED
+        assert file.old_path is None
+        assert file.new_path == "src/new_module.py"
+        assert [line.new_lineno for line in file.added_lines] == [1, 2]
+
+    def test_deleted_file_has_no_new_path(self) -> None:
+        (file,) = parse_diff(DELETED)
+        assert file.status is FileStatus.DELETED
+        assert file.old_path == "src/legacy.py"
+        assert file.new_path is None
+        assert file.path == "src/legacy.py"
+        assert [line.old_lineno for line in file.hunks[0].lines] == [1, 2]
+        assert list(file.added_lines) == []
+
+    def test_added_empty_file_has_no_patch(self) -> None:
+        diff = EMPTY_FILE_HEADER + "new file mode 100644\nindex 0000000..e69de29\n"
+        (file,) = parse_diff(diff)
+        assert file.status is FileStatus.ADDED
+        assert (file.old_path, file.new_path) == (None, "pkg/__init__.py")
+        assert file.hunks == ()
+
+    def test_deleted_empty_file_has_no_patch(self) -> None:
+        diff = EMPTY_FILE_HEADER + "deleted file mode 100644\nindex e69de29..0000000\n"
+        (file,) = parse_diff(diff)
+        assert file.status is FileStatus.DELETED
+        assert (file.old_path, file.new_path) == ("pkg/__init__.py", None)
+
+    def test_dev_null_alone_marks_an_added_file(self) -> None:
+        diff = ADDED.replace("new file mode 100644\n", "")
+        (file,) = parse_diff(diff)
+        assert file.status is FileStatus.ADDED
+
+    def test_dev_null_alone_marks_a_deleted_file(self) -> None:
+        diff = DELETED.replace("deleted file mode 100644\n", "")
+        (file,) = parse_diff(diff)
+        assert file.status is FileStatus.DELETED
