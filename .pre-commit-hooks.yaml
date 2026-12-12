@@ -1,0 +1,10 @@
+# Hook definition for the pre-commit framework (https://pre-commit.com).
+- id: preflight
+  name: preflight
+  description: Diff-aware checks for secrets, debug leftovers and merge conflict markers.
+  entry: preflight check
+  language: python
+  # preflight reads the staged diff from git itself, so it runs once per
+  # commit and ignores the file names that pre-commit would pass.
+  pass_filenames: false
+  always_run: true
