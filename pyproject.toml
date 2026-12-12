@@ -36,6 +36,11 @@ dev = [
     "ruff>=0.5",
 ]
 
+[project.urls]
+Repository = "https://github.com/uygarthecodemonster/git-preflight"
+Issues = "https://github.com/uygarthecodemonster/git-preflight/issues"
+Changelog = "https://github.com/uygarthecodemonster/git-preflight/blob/main/CHANGELOG.md"
+
 [project.scripts]
 preflight = "preflight.cli:main"
 
