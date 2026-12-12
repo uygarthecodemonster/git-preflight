@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from preflight.findings import Finding, Severity
 from preflight.models import DiffFile, DiffLine
 from preflight.rules.base import LineRule
-from preflight.rules.secrets.values import redact_spans
+from preflight.rules.secrets.values import is_placeholder, redact_spans
 
 _SECRET_GROUP = "secret"
 
@@ -104,10 +104,12 @@ TOKEN_PATTERNS: tuple[TokenPattern, ...] = (
         sensitive=False,
     ),
     # scheme://user:password@host. Listed last so a provider token used as
-    # the password is reported under its own, more specific name.
+    # the password is reported under its own, more specific name. A password
+    # equal to the user name ("postgres:postgres") is a local default.
     _pattern(
         "Password in URL",
-        r"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@'\"]*:(?P<secret>[^\s:/@'\"]{3,})@[A-Za-z0-9\[]",
+        r"\b[A-Za-z][A-Za-z0-9+.-]*://(?P<user>[^\s:/@'\"]*):(?!(?P=user)@)"
+        r"(?P<secret>[^\s:/@'\"]{3,})@[A-Za-z0-9\[]",
     ),
 )
 
@@ -123,10 +125,16 @@ class TokenMatch:
 
 
 def find_known_tokens(content: str) -> list[TokenMatch]:
-    """Return every token on the line, left to right and without overlaps."""
+    """Return every token on the line, left to right and without overlaps.
+
+    Values that are obviously placeholders, such as the key ID from the AWS
+    documentation, are left out.
+    """
     found: list[TokenMatch] = []
     for pattern in TOKEN_PATTERNS:
         for start, end in pattern.find(content):
+            if pattern.sensitive and is_placeholder(content[start:end]):
+                continue
             if all(end <= other.start or start >= other.end for other in found):
                 found.append(TokenMatch(start, end, pattern.name, pattern.sensitive))
     return sorted(found, key=lambda match: match.start)

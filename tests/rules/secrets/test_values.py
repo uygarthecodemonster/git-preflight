@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from preflight.rules.secrets.values import redact, redact_spans, shannon_entropy
+from preflight.rules.secrets.values import is_placeholder, redact, redact_spans, shannon_entropy
 from tests import tokens
 
 
@@ -55,3 +55,63 @@ class TestShannonEntropy:
         assert 3.5 < shannon_entropy(random_hex) <= 4.0
         assert shannon_entropy("the quick brown fox jumps over the lazy dog") < 4.5
         assert shannon_entropy("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") == 0.0
+
+
+class TestIsPlaceholder:
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "AKIAIOSFODNN7EXAMPLE",
+            "your-api-key-here",
+            "YOUR_SECRET_KEY",
+            "<your-key>",
+            "<API_TOKEN>",
+            "changeme",
+            "CHANGE_ME_IN_PRODUCTION",
+            "replace-with-real-token",
+            "dummy-token-for-docs",
+            "fake_key_abc",
+            "sample-value-9f3k2",
+            "REDACTED",
+            "xxxxxxxxxxxxxxxxxxxx",
+            "ghp_" + "X" * 36,
+            "sk_live_************************",
+            "${API_KEY}",
+            "$API_KEY",
+            "{{ secrets.token }}",
+            "{api_key}",
+            "%(password)s",
+            "#{ENV['TOKEN']}",
+            "<%= token %>",
+            "password",
+            "Postgres",
+            "aaaaaaaaaaaaaaaaaaaaaaaa",
+            "abcabcabcabcabcabcabc",
+            "deadbeefdeadbeefdeadbeefdeadbeef",
+            "1234567890",
+            "sk_live_" + "abcdefghijklmnopqrstuvwx",
+            "0123456789abcdef0123456789abcdef",
+            "zyxwvutsrqponm",
+            "000000000000",
+        ],
+    )
+    def test_placeholders(self, value: str) -> None:
+        assert is_placeholder(value)
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            tokens.aws_access_key_id(),
+            tokens.github_token(),
+            tokens.stripe_key(mode="test"),
+            tokens.slack_token(),
+            tokens.json_web_token(),
+            tokens.pseudo_random(32, "0123456789abcdef"),
+            tokens.pseudo_random(12),
+            "hunter2!",
+            "Tr0ub4dor&3",
+            "correct-horse-battery",
+        ],
+    )
+    def test_real_looking_values(self, value: str) -> None:
+        assert not is_placeholder(value)

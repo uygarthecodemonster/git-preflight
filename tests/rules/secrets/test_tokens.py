@@ -296,3 +296,32 @@ class TestPasswordInUrl:
     def test_provider_token_as_password_keeps_its_own_name(self) -> None:
         line = f"https://oauth2:{tokens.gitlab_token()}@gitlab.com/group/project.git"
         assert _messages("ci.sh", line) == ["GitLab token detected"]
+
+
+class TestPlaceholders:
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
+            "AWS_ACCESS_KEY_ID=AKIA" + "X" * 16,
+            "GITHUB_TOKEN=ghp_" + "x" * 36,
+            "GITHUB_TOKEN=ghp_" + "0123456789" * 4,
+            "STRIPE_KEY=sk_live_" + "your" + "A1b2" * 6,
+            "DATABASE_URL=postgres://postgres:postgres@localhost:5432/app",
+            "DATABASE_URL=postgres://app:password@localhost/app",
+            "DATABASE_URL=postgres://app:${DB_PASSWORD}@db/app",
+            "DATABASE_URL=postgres://app:<password>@db/app",
+            "DATABASE_URL=mysql://user:changeme@db/app",
+            "amqp://guest:guest@rabbit:5672",
+        ],
+    )
+    def test_placeholder_values_are_not_reported(self, line: str) -> None:
+        assert _messages("docs/setup.md", line) == []
+
+    def test_real_token_next_to_a_placeholder_is_still_reported(self) -> None:
+        line = f"keys = ['AKIAIOSFODNN7EXAMPLE', '{tokens.aws_access_key_id()}']"
+        (finding,) = _run(added_file("config.py", [line]))
+        assert finding.snippet == "keys = ['AKIAIOSFODNN7EXAMPLE', 'AKIA****']"
+
+    def test_private_key_header_is_never_a_placeholder(self) -> None:
+        assert _messages("id_rsa", tokens.private_key_header()) == ["Private key detected"]
