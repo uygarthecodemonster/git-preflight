@@ -8,9 +8,8 @@ import pytest
 
 from preflight.findings import Finding, Severity
 from preflight.models import DiffFile, DiffLine
-from preflight.parser import parse_diff
 from preflight.rules.base import DEFAULT_MAX_FILE_SIZE, LineRule, Rule, RuleContext
-from tests.helpers import added_file, modified_file
+from tests.helpers import added_file, binary_file, modified_file
 
 
 class ShoutRule(LineRule):
@@ -70,12 +69,7 @@ def test_line_rule_honours_applies_to() -> None:
 
 
 def test_line_rule_skips_binary_files() -> None:
-    diff = (
-        "diff --git a/a.txt b/a.txt\nnew file mode 100644\n"
-        "Binary files /dev/null and b/a.txt differ\n"
-    )
-    (file,) = parse_diff(diff)
-    assert _run(ShoutRule(), file) == []
+    assert _run(ShoutRule(), binary_file("a.txt")) == []
 
 
 def test_file_level_finding_has_no_line_or_snippet() -> None:

@@ -47,3 +47,14 @@ def modified_file(
     )
     (file,) = parse_diff(diff)
     return file
+
+
+def binary_file(path: str) -> DiffFile:
+    """A binary file that is new in the diff."""
+    diff = (
+        f"diff --git a/{path} b/{path}\n"
+        "new file mode 100644\n"
+        f"Binary files /dev/null and b/{path} differ\n"
+    )
+    (file,) = parse_diff(diff)
+    return file
