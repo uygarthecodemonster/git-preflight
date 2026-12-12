@@ -148,3 +148,19 @@ class TestPrivateKeys:
     )
     def test_public_material_and_footers_are_not_private_keys(self, line: str) -> None:
         assert _messages("certs/server.pem", line) == []
+
+
+class TestSlack:
+    @pytest.mark.parametrize("kind", ["b", "p", "a", "r", "s"])
+    def test_token_kinds(self, kind: str) -> None:
+        line = f'slack = WebClient(token="{tokens.slack_token(kind=kind)}")'
+        assert _messages("notify.py", line) == ["Slack token detected"]
+
+    def test_webhook_url(self) -> None:
+        (finding,) = _run(added_file("alert.sh", [f"curl -X POST {tokens.slack_webhook_url()}"]))
+        assert finding.message == "Slack webhook URL detected"
+        assert finding.snippet == "curl -X POST http****"
+
+    def test_documentation_urls_are_not_webhooks(self) -> None:
+        assert _messages("README.md", "See https://hooks.slack.com/services/ for details.") == []
+        assert _messages("README.md", "Tokens start with xoxb- followed by digits.") == []

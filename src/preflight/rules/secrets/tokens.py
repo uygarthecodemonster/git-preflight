@@ -54,6 +54,14 @@ TOKEN_PATTERNS: tuple[TokenPattern, ...] = (
     # they still grant API access to the account's test data.
     _pattern("Stripe API key", r"\b(?P<secret>[sr]k_(?:live|test)_[A-Za-z0-9]{24,99})\b"),
     _pattern("Stripe webhook secret", r"\b(?P<secret>whsec_[A-Za-z0-9]{32,})\b"),
+    # xoxb- bot, xoxp- user, xoxa-/xoxr- app and refresh tokens: numeric team
+    # and user IDs followed by a random part.
+    _pattern("Slack token", r"\b(?P<secret>xox[abeoprs]-(?:\d+-)+[A-Za-z0-9]{20,})\b"),
+    _pattern(
+        "Slack webhook URL",
+        r"(?P<secret>https://hooks\.slack\.com/services/"
+        r"T[A-Z0-9]{8,}/B[A-Z0-9]{8,}/[A-Za-z0-9]{20,})",
+    ),
     # PEM and OpenSSH private keys, and armoured PGP private key blocks. The
     # key material is on the following lines, so the header is enough.
     _pattern(

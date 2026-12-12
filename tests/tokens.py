@@ -51,3 +51,14 @@ def stripe_webhook_secret(seed: str = "0") -> str:
 def private_key_header(kind: str = "RSA") -> str:
     label = f"{kind} PRIVATE KEY" if kind else "PRIVATE KEY"
     return "-----BEGIN " + label + ("-----" if kind != "PGP" else " BLOCK-----")
+
+
+def slack_token(seed: str = "0", kind: str = "b") -> str:
+    digits = pseudo_random(24, string.digits, seed)
+    return f"xox{kind}-{digits[:12]}-{digits[12:]}-" + pseudo_random(24, ALNUM, seed)
+
+
+def slack_webhook_url(seed: str = "0") -> str:
+    upper = string.ascii_uppercase + string.digits
+    team, channel = pseudo_random(9, upper, seed), pseudo_random(9, upper, seed + "b")
+    return f"https://hooks.slack.com/services/T{team}/B{channel}/" + pseudo_random(24, ALNUM, seed)
