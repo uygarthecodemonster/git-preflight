@@ -1,0 +1,39 @@
+# Byte-compiled and cached files
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Packaging and build output
+build/
+dist/
+*.egg-info/
+
+# Tool caches
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Coverage output
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Benchmark scratch output
+benchmark/.work/
+
+# Editors and operating systems
+.idea/
+.vscode/
+.claude/
+.DS_Store
+Thumbs.db
