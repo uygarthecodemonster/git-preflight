@@ -1,0 +1,84 @@
+# Contributing
+
+Thanks for helping. This page covers the setup, the checks every change must pass, how fake secrets are handled, and how to add a rule.
+
+## Setup
+
+Python 3.11 or newer and git are required.
+
+```console
+git clone https://github.com/uygarthecodemonster/git-preflight
+cd git-preflight
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+```
+
+## Checks
+
+Every commit has to pass all four. CI runs the same commands on Linux and Windows with Python 3.11 and 3.12.
+
+```console
+ruff check .
+ruff format --check .
+mypy
+pytest --cov
+```
+
+`mypy` runs in strict mode over `src` and `tests`. The test run fails below 90% coverage; the floor is set in `pyproject.toml`.
+
+Then run the tool on your own change:
+
+```console
+git add -A
+preflight check
+```
+
+## Fake secrets and push protection
+
+A secret scanner needs secrets to test against, and that is a problem: GitHub push protection rejects any push that contains a string shaped like a real token, in any file and in any commit. A blocked push cannot be fixed by a later commit, because the offending commit is still in the history. Other scanners would also flag this project for its own fixtures.
+
+So the rule is simple: **no file in this repository contains a literal, token-shaped string.** That includes tests, fixtures, benchmark data, documentation and commit messages. There are three ways to get the strings a test needs.
+
+1. **Build them at test time.** `tests/tokens.py` has a builder for every provider format that preflight knows. Each one joins a prefix to a deterministic pseudo-random body, so the value is stable between runs but never appears in a file:
+
+   ```python
+   from tests import tokens
+
+
+   def test_github_token_is_reported() -> None:
+       line = f'TOKEN = "{tokens.github_token()}"'
+       ...
+   ```
+
+   For a one-off, concatenate the parts yourself, for example `"ghp_" + "a" * 36`. Never write the joined string out.
+
+2. **Use documented example values.** Some providers publish credentials that are meant for documentation, such as the example access key ID in the AWS documentation. These are safe to commit. Prefer the builders anyway, because preflight's own placeholder filter may skip a value that contains `EXAMPLE`.
+
+3. **Encode what must be stored.** A data file that has to hold complete strings stores them encoded, for example reversed or as base64, and the loader decodes them.
+
+Expected output in tests is safe to write literally, because preflight redacts every secret it reports: a snippet shows the first four characters and `****`.
+
+**Before every commit that touches fixtures, tests or benchmark data, run `preflight check` on the staged diff.** If it reports PF001 for a test file, a literal slipped in. Do not suppress it; build the value instead.
+
+If a token-shaped literal has already been committed locally, it has to be removed from the history before pushing. Rewriting is the only fix in that case, so check before you commit.
+
+## Commits
+
+History is part of the project. Please keep to these rules:
+
+- One logical change per commit, with its tests in the same commit.
+- Every commit passes the checks above. No work-in-progress commits.
+- [Conventional Commits](https://www.conventionalcommits.org): `type(scope): imperative summary`, at most 72 characters. Types: `feat`, `fix`, `test`, `refactor`, `docs`, `build`, `ci`, `chore`. Scopes in use: `parser`, `rules`, `secrets`, `config`, `cli`, `sarif`, `bench`.
+- The body explains why the change is needed. The diff already shows what changed.
+- A bug found later is fixed in a new `fix:` commit. Published history is not rewritten.
+
+## Adding a rule
+
+1. Pick the next free ID (`PF011`, ...). IDs are permanent: they appear in user configs and suppression comments, so an ID is never reused or renumbered.
+2. Subclass `LineRule` in `src/preflight/rules/` if the rule looks at one added line at a time, or `Rule` if it needs the whole file or the whole change. Set `id`, `name`, `description`, `default_severity` and `fix`.
+3. Register the class in `RULE_CLASSES` in `src/preflight/rules/__init__.py`. The registry is an explicit tuple on purpose: nothing is discovered by import side effects.
+4. Add tests next to the others in `tests/rules/`. Cover lines that must be reported and, just as carefully, lines that look similar and must not be.
+5. Document the rule in the table in `README.md`. The starter config written by `preflight init` lists rules from the registry, so it updates itself.
+
+A rule should only ever report something the author of the change can act on. If a pattern cannot tell a real problem from a harmless look-alike, make it a warning, or leave it out.
