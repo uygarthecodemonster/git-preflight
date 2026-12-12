@@ -1,0 +1,201 @@
+"""Tests for PF002, the generic credential assignment rule."""
+
+from __future__ import annotations
+
+import pytest
+
+from preflight.findings import Finding, Severity
+from preflight.models import DiffFile
+from preflight.rules import RuleContext
+from preflight.rules.secrets import GenericSecretRule
+from preflight.rules.secrets.generic import allows_bare_values, is_secret_name
+from tests import tokens
+from tests.helpers import added_file, modified_file
+
+SECRET = tokens.pseudo_random(20)
+
+
+def _run(file: DiffFile) -> list[Finding]:
+    return list(GenericSecretRule().check_file(file, RuleContext(files=(file,))))
+
+
+def _keys(path: str, line: str) -> list[str]:
+    prefix, suffix = "Hardcoded credential assigned to '", "'"
+    return [
+        finding.message.removeprefix(prefix).removesuffix(suffix)
+        for finding in _run(added_file(path, [line]))
+    ]
+
+
+def test_finding_shape_and_redaction() -> None:
+    (finding,) = _run(added_file("settings.py", [f'DB_PASSWORD = "{SECRET}"']))
+    assert finding.rule_id == "PF002"
+    assert finding.severity is Severity.ERROR
+    assert finding.line == 1
+    assert finding.message == "Hardcoded credential assigned to 'DB_PASSWORD'"
+    assert finding.snippet == f'DB_PASSWORD = "{SECRET[:4]}****"'
+    assert SECRET not in str(finding)
+
+
+@pytest.mark.parametrize(
+    ("path", "template", "key"),
+    [
+        ("settings.py", 'password = "{}"', "password"),
+        ("settings.py", "API_KEY = '{}'", "API_KEY"),
+        ("settings.py", 'client_secret: str = "{}"', "client_secret"),
+        ("settings.py", 'connect(host, password="{}")', "password"),
+        ("settings.py", 'config["auth_token"] = "{}"', "auth_token"),
+        ("settings.py", 'os.environ.setdefault("SECRET_KEY", "x"); secret = "{}"', "secret"),
+        ("app.js", 'const apiKey = "{}";', "apiKey"),
+        ("app.js", "const cfg = {{ accessKey: `{}` }};", "accessKey"),
+        ("app.ts", 'private readonly clientSecret: string = "{}";', "clientSecret"),
+        ("main.go", 'password := "{}"', "password"),
+        ("app.rb", "config = {{ :api_key => '{}' }}", "api_key"),
+        ("config.json", '  "privateKey": "{}",', "privateKey"),
+        ("config.toml", 'signing_key = "{}"', "signing_key"),
+        ("config.yaml", "db_password: {}", "db_password"),
+        ("config.yml", 'passwd: "{}"', "passwd"),
+        (".env", "SECRET_KEY={}", "SECRET_KEY"),
+        (".env.production", "SMTP_PASSWORD={}", "SMTP_PASSWORD"),
+        ("deploy.sh", "export API_TOKEN={}", "API_TOKEN"),
+        ("app.properties", "spring.datasource.password={}", "spring.datasource.password"),
+        ("Dockerfile", "ENV NPM_TOKEN={}", "NPM_TOKEN"),
+        ("setup.cfg", "passphrase = {}  ; rotate yearly", "passphrase"),
+        ("README.md", 'credentials = "{}"', "credentials"),
+    ],
+)
+def test_flagged(path: str, template: str, key: str) -> None:
+    assert _keys(path, template.format(SECRET)) == [key]
+
+
+@pytest.mark.parametrize(
+    ("path", "line"),
+    [
+        # references, not literals
+        ("settings.py", 'password = os.environ["DB_PASSWORD"]'),
+        ("settings.py", "password = get_password(user)"),
+        ("settings.py", "api_key = settings.API_KEY"),
+        ("settings.py", 'token = f"{prefix}{value}"'),
+        ("app.js", "const apiKey = process.env.API_KEY;"),
+        ("app.js", "const token = `${session.token}`;"),
+        ("deploy.sh", "export API_TOKEN=$CI_API_TOKEN"),
+        ("deploy.sh", "export API_TOKEN=$(vault read -field=token secret/ci)"),
+        ("config.yaml", "password: ${DB_PASSWORD}"),
+        ("config.yaml", "token: {{ secrets.deploy_token }}"),
+        ("ci.yml", "NPM_TOKEN: ${{ secrets.NPM_TOKEN }}"),
+        # placeholders
+        ("settings.py", 'password = "changeme"'),
+        ("settings.py", 'api_key = "your-api-key-here"'),
+        ("settings.py", 'api_key = "<API_KEY>"'),
+        ("settings.py", 'secret = "xxxxxxxxxxxxxxxx"'),
+        ("settings.py", 'password = "password123"'),
+        ("settings.py", 'token = "test-token-1234"'),
+        ("settings.py", 'secret_key = "dev-secret-key-1"'),
+        (".env.example", "API_KEY=replace-me-1234"),
+        # too short, empty, or not a string
+        ("settings.py", 'password = ""'),
+        ("settings.py", 'password = "abc123"'),
+        ("settings.py", "password = None"),
+        ("settings.py", "max_tokens = 4096000000"),
+        ("config.yaml", "token_ttl_seconds: 86400000"),
+        # words and identifiers
+        ("settings.py", 'password = "correcthorsebattery"'),
+        ("settings.py", 'token_type = "bearer_token_v2"'),
+        ("settings.py", 'secret = "production-database"'),
+        ("app.js", 'const password = "Please enter it";'),
+        ("app.js", 'label = { password: "Wachtwoord" };'),
+        # metadata about a secret, not the secret
+        ("settings.py", 'PASSWORD_FILE = "/run/secrets/db-password-1"'),
+        ("settings.py", 'token_url = "https://auth.example.com/oauth2/v1/token"'),
+        ("settings.py", 'api_key_header = "X-Api-Key-V2"'),
+        ("settings.py", 'password_field = "input#pw-1234"'),
+        ("settings.py", 'secret_name = "prod/db/primary-2024"'),
+        ("settings.py", 'password_hash = "5f4dcc3b5aa765d61d8327deb882cf99"'),
+        ("app.ts", 'const tokenEndpoint = "https://login.example.com/v2/token";'),
+        ("app.ts", 'const passwordRegex = "^(?=.*[0-9]).{8,64}$";'),
+        ("k8s.yaml", "secretKeyRef: db-credentials-v2"),
+        # the name only resembles a credential word
+        ("settings.py", 'tokenizer = "bert-base-uncased-v2"'),
+        ("settings.py", 'secretary = "j.smith-0042@corp"'),
+        ("settings.py", 'keyboard_layout = "qwerty-us-104"'),
+        ("settings.py", 'author = "j.smith-0042@corp"'),
+        # locations
+        ("settings.py", 'private_key = "/etc/ssl/private/server-2024.key"'),
+        ("settings.py", 'credentials = "arn:aws:iam::123456789012:role/app"'),
+        ("settings.py", 'credentials = "s3://bucket-2024/creds.json"'),
+        # comparisons are not assignments
+        ("settings.py", 'if password == "hunter2hunter2":'),
+        ("settings.py", 'assert token != "Zx81kq02mvB7"'),
+        # unquoted values in code are expressions
+        ("settings.py", "password = hunter2hunter2"),
+        ("main.go", "password := cfg.Hunter2Value9"),
+    ],
+)
+def test_not_flagged(path: str, line: str) -> None:
+    assert _keys(path, line) == []
+
+
+def test_every_credential_on_a_line_is_reported() -> None:
+    other = tokens.pseudo_random(16, seed="other")
+    line = f'creds = {{"user": "admin", "password": "{SECRET}", "api_key": "{other}"}}'
+    findings = _run(added_file("settings.py", [line]))
+    assert _keys("settings.py", line) == ["password", "api_key"]
+    assert SECRET not in str(findings)
+    assert other not in str(findings)
+
+
+def test_value_already_named_by_a_token_pattern_is_left_to_pf001() -> None:
+    line = f'STRIPE_API_KEY = "{tokens.stripe_key()}"'
+    assert _run(added_file("settings.py", [line])) == []
+
+
+def test_known_token_elsewhere_on_the_line_is_redacted_in_the_snippet() -> None:
+    line = f'creds = dict(password="{SECRET}", stripe="{tokens.stripe_key()}")'
+    (finding,) = _run(added_file("settings.py", [line]))
+    assert finding.snippet == f'creds = dict(password="{SECRET[:4]}****", stripe="sk_l****")'
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tests/test_auth.py",
+        "src/auth/login_test.go",
+        "web/src/__tests__/login.js",
+        "tests/fixtures/settings.env",
+        "package-lock.json",
+        "poetry.lock",
+    ],
+)
+def test_test_files_and_lockfiles_are_skipped(path: str) -> None:
+    assert _run(added_file(path, [f'password = "{SECRET}"', f"PASSWORD={SECRET}"])) == []
+
+
+def test_only_added_lines_are_checked() -> None:
+    line = f'password = "{SECRET}"'
+    assert _run(modified_file("settings.py", context=[line], removed=[line], added=["x = 1"])) == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["password", "DB_PASSWORD", "dbPassword", "api-key", "apiKey", "APIKEY", "auth.token", "PWD"],
+)
+def test_secret_names(name: str) -> None:
+    assert is_secret_name(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["passwordless", "tokens_used", "TokenType", "api_key_id", "keystore", "compass", "x", "_"],
+)
+def test_non_secret_names(name: str) -> None:
+    assert not is_secret_name(name)
+
+
+@pytest.mark.parametrize("path", [".env", ".env.local", "conf/app.yaml", "run.sh", "Dockerfile"])
+def test_files_with_bare_values(path: str) -> None:
+    assert allows_bare_values(path)
+
+
+@pytest.mark.parametrize("path", ["app.py", "main.go", "config.json", "config.toml", "README.md"])
+def test_files_without_bare_values(path: str) -> None:
+    assert not allows_bare_values(path)

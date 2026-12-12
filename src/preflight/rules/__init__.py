@@ -12,12 +12,13 @@ from preflight.rules.companion import MissingTestRule
 from preflight.rules.conflicts import MergeConflictRule
 from preflight.rules.debug import DebuggerRule, DebugPrintRule
 from preflight.rules.files import BinaryArtifactRule, LargeFileRule
-from preflight.rules.secrets import KnownTokenRule
+from preflight.rules.secrets import GenericSecretRule, KnownTokenRule
 from preflight.rules.todos import TodoRule
 
 RULE_CLASSES: tuple[type[Rule], ...] = (
     BinaryArtifactRule,
     DebuggerRule,
+    GenericSecretRule,
     KnownTokenRule,
     DebugPrintRule,
     LargeFileRule,

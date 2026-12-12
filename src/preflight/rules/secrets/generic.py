@@ -1,0 +1,152 @@
+"""PF002: literal values assigned to names that say they hold a credential."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+
+from preflight.findings import Finding, Severity
+from preflight.models import DiffFile, DiffLine
+from preflight.paths import is_lockfile, is_test_path
+from preflight.rules.base import LineRule
+from preflight.rules.secrets.tokens import find_known_tokens
+from preflight.rules.secrets.values import is_placeholder, redact_spans
+
+# <name> <operator> <value>, where the name may be quoted or subscripted
+# (``"password": ...``, ``config["token"] = ...``) and may carry a type
+# annotation (``password: str = ...``).
+_NAME = r"(?P<key>[A-Za-z_][A-Za-z0-9_.-]*)[\"'`]?\]?"
+_ANNOTATION = r"(?:\s*:\s*[A-Za-z_][\w.\[\]| ]*?)?"
+_OPERATOR = r"\s*(?::=|=>|[:=])\s*"
+_QUOTED_VALUE = r"(?P<quote>[\"'`])(?P<quoted>[^\"'`\s]{8,200})(?P=quote)"
+_BARE_VALUE = r"(?P<bare>[^\s\"'`,;#]{8,200})(?=\s*(?:[#;].*)?$)"
+
+_QUOTED_ONLY = re.compile(_NAME + _ANNOTATION + _OPERATOR + _QUOTED_VALUE)
+_QUOTED_OR_BARE = re.compile(_NAME + _ANNOTATION + _OPERATOR + f"(?:{_QUOTED_VALUE}|{_BARE_VALUE})")
+
+# File types where an unquoted right-hand side is a literal, not an expression.
+_BARE_VALUE_EXTENSIONS = frozenset(
+    {".env", ".ini", ".cfg", ".conf", ".properties", ".yaml", ".yml", ".sh", ".bash", ".zsh"}
+)
+_BARE_VALUE_NAMES = frozenset({"Dockerfile", ".npmrc", ".pypirc", ".netrc"})
+
+_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+")
+_SECRET_NAME = re.compile(
+    r"(?:^|_)(?:password|passwd|pwd|passphrase|secret|token|apikey|credentials?"
+    r"|(?:api|access|auth|private|signing|encryption)_key)(?:_|$)"
+)
+# A word after the credential word that turns the name into metadata about
+# a secret: ``token_url``, ``passwordField``, ``secret_name``, ``token_ttl_seconds``.
+_METADATA_SUFFIXES = frozenset(
+    {
+        "file", "path", "dir", "url", "uri", "endpoint", "name", "id", "ref", "field",
+        "header", "type", "length", "len", "size", "env", "var", "variable", "prefix",
+        "suffix", "label", "prompt", "regex", "pattern", "format", "hash", "hashed",
+        "digest", "expiry", "expires", "expiration", "ttl", "timeout", "policy",
+        "strength", "min", "max", "count", "enabled", "required", "hint", "placeholder",
+        "input", "param", "parameter", "column", "attribute", "option", "version",
+        "algorithm", "scheme", "issuer", "audience", "scope", "location", "message",
+        "error", "class",
+    }
+)  # fmt: skip
+
+# Words that mark a value as a stand-in when the name already says "secret".
+_WEAK_VALUE_WORDS = (
+    "password", "passwd", "secret", "token", "apikey", "api_key", "api-key",
+    "test", "demo", "default", "undefined", "localhost",
+)  # fmt: skip
+_LOCATION_PREFIXES = ("/", "./", "../", "~/", "arn:")
+_WORDS_ONLY = re.compile(r"[A-Za-z]+(?:[_.\- ][A-Za-z]+)*")
+
+
+@dataclass(frozen=True)
+class Assignment:
+    """A credential-like name and the span of the literal assigned to it."""
+
+    key: str
+    start: int
+    end: int
+
+
+def allows_bare_values(path: str) -> bool:
+    """True for config and shell files, where ``KEY=value`` needs no quotes."""
+    parsed = PurePosixPath(path)
+    if parsed.name in _BARE_VALUE_NAMES or parsed.name.startswith(".env"):
+        return True
+    return parsed.suffix.lower() in _BARE_VALUE_EXTENSIONS
+
+
+def find_assignments(content: str, *, bare_values: bool) -> list[Assignment]:
+    """Return the hardcoded credentials assigned on one line."""
+    pattern = _QUOTED_OR_BARE if bare_values else _QUOTED_ONLY
+    found = []
+    for match in pattern.finditer(content):
+        group = "quoted" if match.group("quoted") is not None else "bare"
+        if is_secret_name(match.group("key")) and _is_secret_value(match.group(group)):
+            found.append(Assignment(match.group("key"), *match.span(group)))
+    return found
+
+
+def is_secret_name(name: str) -> bool:
+    """True if the name says it holds a credential rather than describes one.
+
+    The name is split into words first, so ``apiKey``, ``API_KEY`` and
+    ``api-key`` are treated alike and ``tokenizer`` is not mistaken for
+    ``token``.
+    """
+    normalised = "_".join(word.lower() for word in _WORD.findall(name))
+    match = _SECRET_NAME.search(normalised)
+    if match is None:
+        return False
+    trailing = normalised[match.end() :].split("_")
+    return not any(word in _METADATA_SUFFIXES for word in trailing)
+
+
+def _is_secret_value(value: str) -> bool:
+    if is_placeholder(value) or value.isdigit():
+        return False
+    lowered = value.lower()
+    if any(word in lowered for word in _WEAK_VALUE_WORDS):
+        return False
+    if "://" in value or value.startswith(_LOCATION_PREFIXES):
+        return False
+    # A value made only of words is an identifier or prose far more often
+    # than a password, and nothing distinguishes the two.
+    return _WORDS_ONLY.fullmatch(value) is None
+
+
+class GenericSecretRule(LineRule):
+    """Blocks literals assigned to names such as ``password`` or ``api_key``."""
+
+    id = "PF002"
+    name = "secret-assignment"
+    description = "An added line assigns a literal value to a credential-like name."
+    default_severity = Severity.ERROR
+    fix = "Load the value from the environment or a secret manager instead of hardcoding it."
+
+    def applies_to(self, file: DiffFile) -> bool:
+        # Lockfiles hold hashes and fixtures hold dummy credentials. Known
+        # provider formats are still caught there by PF001.
+        return not (is_lockfile(file.path) or is_test_path(file.path))
+
+    def check_line(self, file: DiffFile, line: DiffLine) -> Iterator[Finding]:
+        assignments = find_assignments(line.content, bare_values=allows_bare_values(file.path))
+        known = find_known_tokens(line.content)
+        # A value that PF001 already names precisely is not reported twice.
+        fresh = [
+            assignment
+            for assignment in assignments
+            if all(
+                assignment.end <= token.start or assignment.start >= token.end for token in known
+            )
+        ]
+        if not fresh:
+            return
+        spans = [(item.start, item.end) for item in fresh]
+        spans += [(token.start, token.end) for token in known if token.sensitive]
+        snippet = redact_spans(line.content, spans)
+        for assignment in fresh:
+            message = f"Hardcoded credential assigned to '{assignment.key}'"
+            yield self.finding(file, message, line=line, snippet=snippet)
