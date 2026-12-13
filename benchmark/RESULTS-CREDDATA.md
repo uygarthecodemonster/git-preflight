@@ -11,19 +11,43 @@ None of its content is in this repository. This file holds counts only.
 ## Setup
 
 - Dataset revision: `13b8deb78b235ddd512a525428f97159c6a98ce4`, label fingerprint `94cc22be63e9`.
-- 11,024 labelled files: 3,321 with at least one line labelled as a credential, 7,703 without.
+- 11,023 labelled files: 3,321 with at least one line labelled as a credential, 7,702 without.
 - 15,270 labelled credentials (distinct line ranges labelled `T`). Lines labelled `F` or `X` count as not a credential, as in CredData's own benchmark.
 - One repository alone holds 5,161 of them (33.8%).
-- 6 files named in the labels were not on disk and are left out.
-- Every file is staged as a newly added file, in 130 batches. Every tool checks the staged change with its default rules, offline.
+- 7 files named in the labels were not on disk and are left out.
+- Every file is staged as a newly added file, in 131 batches. Every tool checks the staged change with its default rules, offline.
 - Held-out split: 2,053 files from 65 of 337 repositories.
 
 | Tool | Version | Command | Status |
 | --- | --- | --- | --- |
 | git-preflight (blocking findings) | 0.1.0 | `preflight check --format json` | ran |
 | git-preflight (all findings) | 0.1.0 | `preflight check --format json` | ran |
+| git-preflight --include-tests (blocking findings) | 0.1.0 | `preflight check --format json --include-tests` | ran |
 | gitleaks | 8.30.1 | `gitleaks protect --staged` | ran |
 | detect-secrets | 1.5.0 | `detect-secrets scan --no-verify` | ran |
+
+## Before and after tuning
+
+After the first run, the rules for named secrets were changed using the training (tuning) split only: its missed lines and false reports were inspected, the held-out split's were not. [DESIGN.md](../DESIGN.md#tuning-on-creddata) lists the changes. "Before tuning" scores the positions saved from that first run on the same files.
+
+The training split was seen during tuning, so its after figures show what the changes did on the lines they were developed against and overstate what they do elsewhere. The held-out split was run once, after the last change, and nothing was changed after that run. **The held-out figures are the ones to quote.** The `--include-tests` flag did not exist before tuning.
+
+| Tool | Measure, by line | Before tuning | After, training split (seen during tuning) | After, held-out split |
+| --- | --- | --- | --- | --- |
+| git-preflight (blocking findings) | Precision on the tuning split | 79.6% | 88.0% | - |
+| git-preflight (blocking findings) | Precision on the held-out split | 84.6% | - | **83.9%** |
+| git-preflight (blocking findings) | Recall on the tuning split | 16.4% | 18.1% | - |
+| git-preflight (blocking findings) | Recall on the held-out split | 16.9% | - | **17.5%** |
+| git-preflight (all findings) | Precision on the tuning split | 77.5% | 85.5% | - |
+| git-preflight (all findings) | Precision on the held-out split | 79.5% | - | **79.0%** |
+| git-preflight (all findings) | Recall on the tuning split | 16.6% | 18.3% | - |
+| git-preflight (all findings) | Recall on the held-out split | 17.1% | - | **17.7%** |
+| git-preflight --include-tests (blocking findings) | Precision on the tuning split | not measured | 89.7% | - |
+| git-preflight --include-tests (blocking findings) | Precision on the held-out split | not measured | - | **88.4%** |
+| git-preflight --include-tests (blocking findings) | Recall on the tuning split | not measured | 28.5% | - |
+| git-preflight --include-tests (blocking findings) | Recall on the held-out split | not measured | - | **30.4%** |
+
+For comparison, gitleaks on the held-out split: precision 80.4%, recall 20.1%.
 
 ## By file
 
@@ -31,10 +55,11 @@ A file counts as flagged when a tool reports at least one secret in it, and as a
 
 | Tool | Precision | Recall | F1 | False positive rate | TP | FP | FN | TN |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| git-preflight (blocking findings) | 81.5% | 28.0% | 41.7% | 2.7% | 931 | 211 | 2,390 | 7,492 |
-| git-preflight (all findings) | 80.7% | 28.8% | 42.4% | 3.0% | 955 | 228 | 2,366 | 7,475 |
-| gitleaks | 93.5% | 34.8% | 50.7% | 1.0% | 1,155 | 80 | 2,166 | 7,623 |
-| detect-secrets | 54.7% | 58.6% | 56.6% | 20.9% | 1,946 | 1,613 | 1,375 | 6,090 |
+| git-preflight (blocking findings) | 89.0% | 30.0% | 44.9% | 1.6% | 997 | 123 | 2,324 | 7,579 |
+| git-preflight (all findings) | 87.9% | 30.7% | 45.5% | 1.8% | 1,020 | 140 | 2,301 | 7,562 |
+| git-preflight --include-tests (blocking findings) | 91.4% | 45.5% | 60.7% | 1.8% | 1,510 | 142 | 1,811 | 7,560 |
+| gitleaks | 93.5% | 34.8% | 50.7% | 1.0% | 1,155 | 80 | 2,166 | 7,622 |
+| detect-secrets | 54.7% | 58.6% | 56.6% | 20.9% | 1,946 | 1,613 | 1,375 | 6,089 |
 
 ## By line
 
@@ -42,8 +67,9 @@ A labelled credential is found when a report touches its lines. A report is true
 
 | Tool | Precision | Precision on labelled lines | Recall | F1 | Found | Missed | True reports | Reports on lines labelled not a credential | Reports on unlabelled lines |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| git-preflight (blocking findings) | 80.6% | 83.6% | 16.5% | 27.4% | 2,520 | 12,750 | 2,481 | 487 | 111 |
-| git-preflight (all findings) | 77.9% | 83.5% | 16.7% | 27.5% | 2,547 | 12,723 | 2,508 | 496 | 215 |
+| git-preflight (blocking findings) | 87.2% | 89.5% | 18.0% | 29.9% | 2,751 | 12,519 | 2,711 | 319 | 80 |
+| git-preflight (all findings) | 84.2% | 89.3% | 18.2% | 29.9% | 2,779 | 12,491 | 2,739 | 328 | 185 |
+| git-preflight --include-tests (blocking findings) | 89.4% | 91.3% | 28.9% | 43.7% | 4,413 | 10,857 | 4,371 | 415 | 102 |
 | gitleaks | 83.6% | 86.1% | 45.9% | 59.2% | 7,004 | 8,266 | 6,963 | 1,128 | 235 |
 | detect-secrets | 28.6% | 55.4% | 23.1% | 25.6% | 3,526 | 11,744 | 4,065 | 3,269 | 6,879 |
 
@@ -53,8 +79,9 @@ The line scores again, leaving out the one repository that holds the most labell
 
 | Tool | Precision | Precision on labelled lines | Recall | F1 | Found | Missed | True reports | Reports on lines labelled not a credential | Reports on unlabelled lines |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| git-preflight (blocking findings) | 74.4% | 78.3% | 17.0% | 27.7% | 1,720 | 8,389 | 1,681 | 467 | 111 |
-| git-preflight (all findings) | 71.2% | 78.2% | 17.3% | 27.8% | 1,747 | 8,362 | 1,708 | 476 | 215 |
+| git-preflight (blocking findings) | 83.4% | 86.5% | 19.3% | 31.3% | 1,951 | 8,158 | 1,911 | 299 | 80 |
+| git-preflight (all findings) | 79.7% | 86.3% | 19.6% | 31.4% | 1,979 | 8,130 | 1,939 | 308 | 185 |
+| git-preflight --include-tests (blocking findings) | 87.8% | 90.0% | 35.7% | 50.8% | 3,610 | 6,499 | 3,568 | 395 | 102 |
 | gitleaks | 83.6% | 91.0% | 21.7% | 34.5% | 2,198 | 7,911 | 2,157 | 213 | 210 |
 | detect-secrets | 29.0% | 55.5% | 34.5% | 31.5% | 3,490 | 6,619 | 4,029 | 3,227 | 6,629 |
 
@@ -64,12 +91,14 @@ The same line scores for the two splits. Repositories are assigned by their ID. 
 
 | Split | Tool | Precision | Precision on labelled lines | Recall | F1 | Found | Missed | True reports | Reports on lines labelled not a credential | Reports on unlabelled lines |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| tuning | git-preflight (blocking findings) | 79.6% | 82.1% | 16.4% | 27.2% | 2,024 | 10,309 | 1,985 | 432 | 76 |
-| tuning | git-preflight (all findings) | 77.5% | 82.1% | 16.6% | 27.3% | 2,046 | 10,287 | 2,007 | 437 | 145 |
+| tuning | git-preflight (blocking findings) | 88.0% | 89.6% | 18.1% | 30.1% | 2,236 | 10,097 | 2,196 | 255 | 45 |
+| tuning | git-preflight (all findings) | 85.5% | 89.5% | 18.3% | 30.2% | 2,259 | 10,074 | 2,219 | 260 | 115 |
+| tuning | git-preflight --include-tests (blocking findings) | 89.7% | 91.3% | 28.5% | 43.3% | 3,520 | 8,813 | 3,478 | 333 | 67 |
 | tuning | gitleaks | 83.9% | 85.7% | 52.0% | 64.2% | 6,413 | 5,920 | 6,371 | 1,066 | 153 |
 | tuning | detect-secrets | 27.3% | 47.5% | 21.2% | 23.9% | 2,617 | 9,716 | 2,614 | 2,889 | 4,075 |
-| held-out | git-preflight (blocking findings) | 84.6% | 90.0% | 16.9% | 28.2% | 496 | 2,441 | 496 | 55 | 35 |
-| held-out | git-preflight (all findings) | 79.5% | 89.5% | 17.1% | 28.1% | 501 | 2,436 | 501 | 59 | 70 |
+| held-out | git-preflight (blocking findings) | 83.9% | 88.9% | 17.5% | 29.0% | 515 | 2,422 | 515 | 64 | 35 |
+| held-out | git-preflight (all findings) | 79.0% | 88.4% | 17.7% | 28.9% | 520 | 2,417 | 520 | 68 | 70 |
+| held-out | git-preflight --include-tests (blocking findings) | 88.4% | 91.6% | 30.4% | 45.2% | 893 | 2,044 | 893 | 82 | 35 |
 | held-out | gitleaks | 80.4% | 90.5% | 20.1% | 32.2% | 591 | 2,346 | 592 | 62 | 82 |
 | held-out | detect-secrets | 31.3% | 79.2% | 30.9% | 31.1% | 909 | 2,028 | 1,451 | 380 | 2,804 |
 
@@ -79,12 +108,14 @@ CredData's labelling rules count a credential in a test directory as real. Tools
 
 | Files from | Tool | Precision | Precision on labelled lines | Recall | F1 | Found | Missed | True reports | Reports on lines labelled not a credential | Reports on unlabelled lines |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| test directories | git-preflight (blocking findings) | 90.1% | 91.5% | 13.1% | 22.8% | 1,364 | 9,066 | 1,352 | 126 | 23 |
-| test directories | git-preflight (all findings) | 90.1% | 91.5% | 13.1% | 22.8% | 1,364 | 9,066 | 1,352 | 126 | 23 |
+| test directories | git-preflight (blocking findings) | 90.1% | 91.5% | 13.0% | 22.8% | 1,361 | 9,069 | 1,349 | 126 | 23 |
+| test directories | git-preflight (all findings) | 90.1% | 91.5% | 13.0% | 22.8% | 1,361 | 9,069 | 1,349 | 126 | 23 |
+| test directories | git-preflight --include-tests (blocking findings) | 91.4% | 92.7% | 27.0% | 41.7% | 2,819 | 7,611 | 2,805 | 220 | 45 |
 | test directories | gitleaks | 84.2% | 85.4% | 57.0% | 68.0% | 5,947 | 4,483 | 5,931 | 1,017 | 96 |
 | test directories | detect-secrets | 40.1% | 70.3% | 18.9% | 25.7% | 1,972 | 8,458 | 2,539 | 1,073 | 2,725 |
-| elsewhere | git-preflight (blocking findings) | 71.5% | 75.8% | 23.9% | 35.8% | 1,156 | 3,684 | 1,129 | 361 | 88 |
-| elsewhere | git-preflight (all findings) | 67.3% | 75.8% | 24.4% | 35.9% | 1,183 | 3,657 | 1,156 | 370 | 192 |
+| elsewhere | git-preflight (blocking findings) | 84.5% | 87.6% | 28.7% | 42.9% | 1,390 | 3,450 | 1,362 | 193 | 57 |
+| elsewhere | git-preflight (all findings) | 79.2% | 87.3% | 29.3% | 42.8% | 1,418 | 3,422 | 1,390 | 202 | 162 |
+| elsewhere | git-preflight --include-tests (blocking findings) | 86.1% | 88.9% | 32.9% | 47.6% | 1,594 | 3,246 | 1,566 | 195 | 57 |
 | elsewhere | gitleaks | 80.5% | 90.3% | 21.8% | 34.4% | 1,057 | 3,783 | 1,032 | 111 | 139 |
 | elsewhere | detect-secrets | 19.4% | 41.0% | 32.1% | 24.2% | 1,554 | 3,286 | 1,526 | 2,196 | 4,154 |
 
@@ -92,20 +123,20 @@ CredData's labelling rules count a credential in a test directory as real. Tools
 
 Share of the labelled credentials of each category that a tool found. The categories are CredData's and follow the rules of its companion scanner. A credential can be in several. Categories with fewer than 100 labelled credentials are left out.
 
-| Category | Labelled credentials | git-preflight (blocking findings) | git-preflight (all findings) | gitleaks | detect-secrets |
-| --- | --- | --- | --- | --- | --- |
-| Key | 4,311 | 5.1% | 5.4% | 85.5% | 9.1% |
-| Password | 2,737 | 10.6% | 10.7% | 5.9% | 60.5% |
-| UUID | 2,428 | 6.3% | 6.3% | 7.9% | 1.6% |
-| Secret | 1,593 | 11.2% | 11.5% | 78.8% | 28.1% |
-| Auth | 1,249 | 3.9% | 4.2% | 12.7% | 10.7% |
-| PEM Private Key | 1,193 | 100.0% | 100.0% | 100.0% | 27.6% |
-| Token | 1,134 | 34.7% | 34.7% | 53.3% | 22.4% |
-| Basic Authorization | 692 | 0.0% | 0.0% | 0.7% | 1.4% |
-| Bearer Authorization | 289 | 8.0% | 8.0% | 10.0% | 8.0% |
-| API | 253 | 17.0% | 18.2% | 30.0% | 33.2% |
-| URL Credentials | 224 | 86.2% | 86.2% | 0.0% | 55.4% |
-| AWS Identifier | 213 | 47.9% | 47.9% | 48.4% | 66.7% |
-| JSON Web Token | 181 | 98.3% | 98.3% | 92.8% | 85.6% |
-| Nonce | 177 | 0.0% | 0.0% | 6.8% | 39.5% |
-| NTLM Token | 126 | 0.0% | 0.0% | 0.0% | 0.0% |
+| Category | Labelled credentials | git-preflight (blocking findings) | git-preflight (all findings) | git-preflight --include-tests (blocking findings) | gitleaks | detect-secrets |
+| --- | --- | --- | --- | --- | --- | --- |
+| Key | 4,311 | 5.3% | 5.6% | 7.0% | 85.5% | 9.1% |
+| Password | 2,737 | 11.4% | 11.5% | 25.9% | 5.9% | 60.5% |
+| UUID | 2,428 | 6.4% | 6.4% | 7.4% | 7.9% | 1.6% |
+| Secret | 1,593 | 12.8% | 13.0% | 28.4% | 78.8% | 28.1% |
+| Auth | 1,249 | 13.4% | 13.7% | 61.9% | 12.7% | 10.7% |
+| PEM Private Key | 1,193 | 100.0% | 100.0% | 100.0% | 100.0% | 27.6% |
+| Token | 1,134 | 36.2% | 36.2% | 59.4% | 53.3% | 22.4% |
+| Basic Authorization | 692 | 11.8% | 11.8% | 99.9% | 0.7% | 1.4% |
+| Bearer Authorization | 289 | 36.0% | 36.0% | 62.6% | 10.0% | 8.0% |
+| API | 253 | 17.4% | 18.6% | 31.2% | 30.0% | 33.2% |
+| URL Credentials | 224 | 84.8% | 84.8% | 84.8% | 0.0% | 55.4% |
+| AWS Identifier | 213 | 47.9% | 47.9% | 71.8% | 48.4% | 66.7% |
+| JSON Web Token | 181 | 98.3% | 98.3% | 98.9% | 92.8% | 85.6% |
+| Nonce | 177 | 0.0% | 0.0% | 0.0% | 6.8% | 39.5% |
+| NTLM Token | 126 | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |

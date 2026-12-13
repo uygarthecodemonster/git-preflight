@@ -119,14 +119,16 @@ Its limit is that it only knows the formats in its table.
 
 ### PF002: credential assignments (error)
 
-Most secrets have no recognisable format: a database password, an internal API key. What gives them away is the name they are assigned to. The rule finds `name = "value"` shapes (also `:`, `=>`, `:=`, and unquoted values in `.env`, YAML, INI, shell and similar files, and in templates of them such as `config.yml.example`) and reports the pair when the name says "credential" and the value looks like one.
+Most secrets have no recognisable format: a database password, an internal API key. What gives them away is the name they are assigned to. The rule finds `name = "value"` shapes (also `:`, `=>`, `:=`, and unquoted values in `.env`, YAML, INI, shell and similar files, and in templates of them such as `config.yml.example`) and reports the pair when the name says "credential" and the value looks like one. In a shell command, `NAME=value` with nothing around the `=` may be followed by more of the command (`PGPASSWORD=… psql`). The same name and value checks apply to URL query and form parameters (`?access_token=…`). An HTTP `Authorization` value has no name to go by, so it is judged by its scheme: a `Basic` value must decode to `user:password`, a `Bearer` value must be long and mix letters and digits.
 
 Both halves are needed to stay quiet:
 
-- **The name** is split into words first, so `apiKey`, `API_KEY` and `api-key` match while `tokenizer` does not. A credential word followed by a metadata word (`password_min_length`, `token_ttl_seconds`, `secret_name`) describes a credential and is skipped.
-- **The value** must not be a placeholder (see below), a number, a URL or path, or plain words.
+- **The name** is split into words first, so `apiKey`, `API_KEY` and `api-key` match while `tokenizer` does not. A credential word may carry a number (`password2`) or end a name written as one word (`pgpassword`, `apitoken`). A credential word followed by a metadata word (`password_min_length`, `token_ttl_seconds`, `secret_name`) describes a credential and is skipped.
+- **The value** must not be a placeholder (see below), a number, a URL or path, plain words, or text with letters outside ASCII, which marks a translation.
 
-The rule skips lockfiles and test paths. Fixtures are full of dummy credentials, and reporting them teaches people to ignore the rule.
+A name that sits inside a string literal is text, not a name: in `log("password: ") + str(x)` nothing is assigned.
+
+The rule skips lockfiles, and test paths unless `--include-tests` is given. Fixtures are full of dummy credentials, and reporting them teaches people to ignore the rule.
 
 ### PF003: entropy (warning)
 
@@ -144,7 +146,7 @@ A second signal does separate them: how often neighbouring characters change cla
 
 Hex strings are excluded because a bare hex string is a digest, a commit ID or an identifier far more often than a secret. A hex credential is still caught by PF002 when its name gives it away.
 
-The rule also stays silent when the line itself explains the string (`integrity`, `sha256`, `checksum`, `uuid`, `base64`, `data:` and similar words), in lockfiles, in test paths and in generated file types such as source maps and minified bundles.
+The rule also stays silent when the line itself explains the string (`integrity`, `sha256`, `checksum`, `uuid`, `base64`, `data:` and similar words), in lockfiles, in test paths (unless `--include-tests` is given) and in generated file types such as source maps and minified bundles.
 
 It is a warning, not an error, because it is a guess. The thresholds were chosen from a small experiment with random strings and identifier-like strings before the benchmark existed.
 
@@ -345,10 +347,10 @@ Two scores are computed from the same findings:
 ### Limits of the conversion and of the comparison
 
 - **Recall is measured against what other scanners found.** The labels were made by reviewing the reports of a set of scanners that included gitleaks and detect-secrets and did not include preflight. A credential that none of them reported has no label. This favours the tools that helped build the dataset, and it cannot be corrected from the outside.
-- **A report on an unlabelled line is ambiguous.** It may be a false positive, or a real credential nobody labelled. Precision counts it as wrong. The results file also gives precision on labelled lines only, and both numbers of reports, so the size of the assumption is visible: 111 of preflight's 3,079 blocking reports are on unlabelled lines, 235 of gitleaks's 8,326, and 6,879 of detect-secrets's 14,213.
+- **A report on an unlabelled line is ambiguous.** It may be a false positive, or a real credential nobody labelled. Precision counts it as wrong. The results file also gives precision on labelled lines only, and both numbers of reports, so the size of the assumption is visible: 80 of preflight's 3,110 blocking reports are on unlabelled lines, 235 of gitleaks's 8,326, and 6,879 of detect-secrets's 14,213.
 - **One repository dominates.** It holds 5,161 of the 15,270 labelled credentials, nearly all in test directories. The overall figures mostly say how a tool does on that one project. The results file repeats the line scores without it.
 - **The labels follow the rules of CredData's companion scanner.** The categories are that scanner's rule names, and some are not credentials in the sense preflight uses: 2,428 of the labelled lines are in the category "UUID", which preflight deliberately treats as an identifier.
-- **Test directories are labelled as real.** CredData's first labelling rule is that a credential in a test or example directory counts as true. preflight's two generic rules skip test paths on purpose, because in a check that runs before every commit, fixtures are the main source of false alarms. Two thirds of the labelled credentials (10,430) are in test directories. This is a difference in what the tools are for, and the results file splits the scores by it.
+- **Test directories are labelled as real.** CredData's first labelling rule is that a credential in a test or example directory counts as true. preflight's two generic rules skip test paths on purpose, because in a check that runs before every commit, fixtures are the main source of false alarms. Two thirds of the labelled credentials (10,430) are in test directories. This is a difference in what the tools are for. The results file splits the scores by it, and also scores preflight with `--include-tests`, the opt-in flag that makes the two rules check test paths too.
 - **File names are scrambled.** A file arrives as `<id>.<extension>` in a directory named after telling words of its original path. Heuristics that look at file names cannot work: a lockfile is no longer called `package-lock.json`, a `.env` file is no longer called `.env`. This affects every tool, preflight's lockfile and test-file handling included.
 - **Values are look-alikes.** A replaced value keeps its length and character set, not necessarily a provider's checksum or internal structure. A tool that validates structure can miss a value it would have found in the original.
 - **Whole files, not diffs.** Staging a whole file as new is the worst case for a diff-aware tool and says nothing about its main property. The files are also the ones where some scanner reported something, which is not what a typical commit looks like.
@@ -374,27 +376,74 @@ The published numbers are quoted so that a reader can place these results, not t
 
 ### What the results show
 
-By labelled line, preflight's blocking findings reach 80.6% precision and 16.5% recall. gitleaks reaches 83.6% and 45.9%, detect-secrets 28.6% and 23.1%.
+The figures to quote are those of the held-out split, which nobody looked at while the rules were tuned. There, by labelled line, preflight's blocking findings reach 83.9% precision and 17.5% recall. gitleaks reaches 80.4% and 20.1%, detect-secrets 31.3% and 30.9%. With `--include-tests`, preflight reaches 88.4% and 30.4%.
 
-- preflight finds far fewer labelled credentials than gitleaks, and gitleaks is slightly more precise as well. On this dataset preflight has no advantage over gitleaks on either measure.
-- Against detect-secrets, preflight reports a fifth as much and is right far more often, but finds fewer credentials.
-- Without the largest repository the three tools are closer in recall: gitleaks 21.7%, preflight 17.0%, detect-secrets 34.5%.
-- In test directories preflight finds 13.1%, which is what its format rules find; the generic rules do not run there. Outside test directories it finds 23.9%, gitleaks 21.8% and detect-secrets 32.1%.
-- By category, preflight finds all 1,193 private keys, 98% of the JSON Web Tokens and 86% of the credentials in URLs, of which gitleaks finds none. It finds between 5% and 11% of what is labelled as a generic key, password or secret, where gitleaks finds 86% of the keys and detect-secrets 61% of the passwords.
+- **Tuning did little for files it had not seen.** On the held-out split, blocking precision went from 84.6% to 83.9% and recall from 16.9% to 17.5%. On the tuning split, where the changes were developed, precision went from 79.6% to 88.0%, mostly because reports on lines labelled "not a credential" fell from 432 to 255. On the held-out split such reports rose from 55 to 64: the kinds of false report that were removed were rare there, and the new detections added a few of their own.
+- **On the whole dataset gitleaks finds far more.** Over all files, which includes the tuning split, preflight finds 18.0% of the labelled credentials and gitleaks 45.9%. Most of the difference is one repository: without it, gitleaks finds 21.7%, preflight 19.3% and detect-secrets 34.5%.
+- **Against detect-secrets**, preflight reports a fifth as much and is right far more often, but finds fewer credentials.
+- **Test directories decide much of the comparison.** CredData counts a credential in a test as real. By default preflight finds 13.0% there, which is what its format rules find. With `--include-tests` it finds 27.0% in test directories at 91.4% precision. Outside test directories it finds 28.7% by default, gitleaks 21.8% and detect-secrets 32.1%.
+- **By category**, preflight finds all 1,193 private keys, 98% of the JSON Web Tokens and 85% of the credentials in URLs, of which gitleaks finds none. It finds between 5% and 13% of what is labelled as a generic key, password or secret, where gitleaks finds 86% of the keys and 79% of the secrets and detect-secrets 61% of the passwords.
 
-The last point is the real weakness these results expose: credentials that have no provider format and are recognised by their name and value. The synthetic benchmark did not show it, because its author wrote the generic cases with preflight's idea of a generic credential in mind.
+The last point is still the real weakness: credentials that have no provider format and are recognised by their name and value. The synthetic benchmark did not show it, because its author wrote the generic cases with preflight's idea of a generic credential in mind. Tuning on CredData did not change that picture.
 
 ### The order in which things happened, and the held-out split
 
-1. The rules were not changed for this benchmark, before or after the run. The version measured is the one measured in the synthetic benchmark.
+1. The rules were not changed for the first run. The version measured there is the one measured in the synthetic benchmark.
 2. The tools were first run on single batches to time them, and two full runs were started and stopped before they finished: one by mistake, one because of the time limit described above. No score was computed from any of them.
 3. The scoring, the split by test directories and the held-out split were written before the first complete run.
 4. The table without the largest repository was added after the first results were seen. It changes what is reported, not what any tool finds, and the overall figures remain the headline.
-5. The lines preflight missed were not inspected. Everything said above about why comes from the published breakdowns.
+5. For the first results, the lines preflight missed were not inspected.
+6. After the first results, the rules for named secrets were changed using the tuning split only, and the held-out split was then run once. The next section describes how.
 
 Repositories are assigned to a tuning or a held-out split by a hash of their ID. About one in five is held out: 65 repositories with 2,937 labelled credentials. The results file gives the line scores for both.
 
 Any future change to detection that is motivated by CredData must be developed by looking at the tuning split only. The held-out split is then run once, to report the effect on files nobody looked at, and the change is recorded here with the numbers of both splits before and after. A change that is tried against the held-out split until it scores well has used it up; that would have to be said here too.
+
+### Tuning on CredData
+
+The first results showed that preflight finds few credentials that have no provider format, and that on the tuning split fewer than four in five of its blocking reports were right. The generic rules were then changed in seven commits, each with its numbers on the tuning split in its message.
+
+**What was looked at.** Only the tuning split. A script outside this repository cached the staged diffs of its 8,970 files, ran PF001 to PF003 on them in-process, and wrote the missed lines and the false reports to files next to the dataset. Those were read; the held-out split's were never produced. Its aggregate scores before tuning had been in the results file since the first run, so they were known, but no line of it was looked at. The script reproduced the first run's tuning-split figures exactly, and its view of the default mode was checked once against a real run without `--include-tests`.
+
+**The goal.** More credentials found, with the precision of blocking findings on the tuning split kept at 80% or above. The real target is a pre-commit check people leave switched on, so a change that bought recall with a worse ratio of right to wrong reports than the rule already had was not kept.
+
+**The changes**, with blocking findings in the default mode on the tuning split, by labelled line:
+
+| Commit | Change | Precision | Recall |
+| --- | --- | --- | --- |
+| — | Before tuning | 79.6% | 16.4% |
+| `fix(rules): ignore translated text and action names in PF002` | A value with non-ASCII letters is text for people: translations of "password" in another language. IAM action names and `.data-api`-style names are words, not secrets. | 84.2% | 16.4% |
+| `fix(rules): skip PF002 matches that span two string literals` | In `log("password: ") + str(x)`, the quote after `password: ` closes a string; it does not open a value. | 87.0% | 16.4% |
+| `feat(rules): recognise numbered and one-word credential names` | `password1`, `DB_PASS`, `PGPASSWORD`, `apitoken`, `clientsecret`. | 87.0% | 16.4% |
+| `feat(rules): report credentials in Basic and Bearer header values` | A Basic value that decodes to `user:password`, or a long Bearer value that mixes letters and digits. | 87.9% | 17.8% |
+| `feat(rules): read unquoted values in config templates and .cnf files` | `config.yml.example` is config, `settings.py.example` is code. Also `.cnf`, `.bat` and `.cmd`. | 87.9% | 17.9% |
+| `feat(rules): find credentials set inside shell commands` | `PGPASSWORD=… psql`, `docker run -e DB_PASSWORD=…`, `--password=…`. | 88.0% | 18.0% |
+| `feat(rules): find credentials in URL query strings` | `?access_token=…`, `&client_secret=…`, `otpauth://…?secret=…`. | 88.0% | 18.1% |
+
+With `--include-tests`, the same changes moved the tuning split from 81.2% precision and 21.3% recall to 89.7% and 28.5%.
+
+**Tried and dropped.** Two changes were measured and not kept:
+
+- Unquoted values in Markdown, reStructuredText and plain text. Their code blocks hold code in any language, so an unquoted right-hand side there is usually an expression. In the default mode the change gained 68 credentials and added 33 false reports, and with `--include-tests` it took precision from 89.5% to 78.2%, through test vectors in `.txt` files of the largest repository.
+- Passwords of six or seven characters, without runs like `abc` or `123`. It gained 13 credentials and added 9 false reports, such as `pass_1` and `sha1$$`: values a person typed for the occasion that look no different from a short password.
+
+**Not tried, on purpose.** About 750 of the missed lines on the tuning split have values made only of letters, which PF002 does not report because a value made of words is an identifier or prose far more often than a password. In CredData such values look different from what was committed: each credential is replaced character by character, letters by random letters and digits by random digits. A password that was a word, such as `sunshine`, arrives as random letters such as `qwkfjrpd`. A rule that reported random-looking letters would find CredData's replacements, while the originals were words that nothing tells apart from prose, so it was left alone. Missed lines whose name is not a credential name at all (`id`, `nonce`, `salt`, `Key` in crypto test vectors) were also left alone: they are labelled as credentials by CredData's rules, but preflight treats an identifier as an identifier.
+
+**The held-out run.** After the last rule change the tuning split was run through the real benchmark, to check that it matched the script, and then the held-out split was run once. Nothing was changed after that run. The results file reports both, with the training split marked as seen during tuning.
+
+| Blocking findings, by line | Before tuning | After |
+| --- | --- | --- |
+| Tuning split, precision (seen during tuning) | 79.6% | 88.0% |
+| Tuning split, recall (seen during tuning) | 16.4% | 18.1% |
+| Held-out split, precision | 84.6% | 83.9% |
+| Held-out split, recall | 16.9% | 17.5% |
+
+**Two regressions, found after the held-out run and left in.** Comparing the positions before and after showed that the changes also lost credentials preflight used to find: 2 on the tuning split and 8 on the held-out split, against 214 and 27 gained. The two on the tuning split were inspected and have two causes, both in the changes above:
+
+- A value made of letters joined by a colon, such as `auth_token: 'abc:defghi'`, now counts as words. The colon was added as a separator between words for IAM action names (`iam:GetUser`).
+- A percent-encoded password in a URL, such as `%C3%B1`, now counts as a reference to a batch variable, because `%C3%` has the shape of `%NAME%`. PF001 then skips the URL.
+
+The held-out losses were not inspected; their categories (six tokens or secrets, two URL credentials) fit the same two causes. Both are bugs and easy to fix, but fixing them now would be a change made after seeing the held-out result, so they are left in and the figures above stand as measured. The tuning script compared totals per change and never listed the credentials a change lost, which is how both slipped through: each change found more than it lost.
 
 ### Reproducing it
 
@@ -415,7 +464,16 @@ pip install -e ".[dev,bench]"
 python -m benchmark --creddata /path/to/CredData --findings /path/to/findings.json --write
 ```
 
-A full run took about 26 minutes with eight batches at a time on a 16-core machine. `--findings` saves the positions of all findings, so the results document can be rendered again without running the tools. That file names dataset files and belongs next to the dataset, not in this repository.
+`--findings` saves the positions of all findings, so the results document can be rendered again without running the tools. That file names dataset files and belongs next to the dataset, not in this repository. The first full run took about 26 minutes with eight batches at a time on a 16-core machine; preflight now runs twice per batch, once with `--include-tests`.
+
+The published results were made one split at a time, and then merged and compared with the positions saved before tuning:
+
+```console
+python -m benchmark --creddata /path/to/CredData --split tuning --findings after-tuning.json
+python -m benchmark --creddata /path/to/CredData --split held-out --findings after-held-out.json
+python -m benchmark --creddata /path/to/CredData --findings after-tuning.json \
+    --findings after-held-out.json --before before.json --write
+```
 
 ## Known limitations
 
@@ -424,8 +482,9 @@ A full run took about 26 minutes with eight batches at a time on a 16-core machi
 - Combined diffs of unmerged paths are skipped.
 - Multi-line strings and block comments are not tracked across lines. A debug call or a TODO marker on a line inside a triple-quoted string is still reported, because the string opened on an earlier line.
 - A password made of ordinary words without a telling name is not detected. Neither is a bare hex secret without one.
-- Credentials without a provider format are the weakest area. On CredData, preflight finds between 5% and 11% of the lines labelled as a generic key, password or secret.
+- Credentials without a provider format are the weakest area. On CredData, preflight finds between 5% and 13% of the lines labelled as a generic key, password or secret.
+- Two known regressions from tuning on CredData are left in (see [Tuning on CredData](#tuning-on-creddata)): a letters-only `name:value` pair counts as words, and a percent-encoded password in a URL can be mistaken for a batch variable.
 - Large changes are slow. On a 32 MB staged change preflight took about a minute, eight times as long as gitleaks.
-- PF002 and PF003 skip test paths and lockfiles, so an unknown-format secret pasted into a test is missed.
+- PF002 and PF003 skip test paths and lockfiles by default, so an unknown-format secret pasted into a test is missed unless `--include-tests` is given.
 - A quoted base64 blob of 32 to 100 characters with no explaining word on the line can be a PF003 false positive.
 - SARIF output is tested structurally against the fields GitHub requires. It has not been validated against the official JSON schema with an external validator.

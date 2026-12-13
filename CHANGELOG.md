@@ -16,7 +16,7 @@ First version.
 - `--include-tests`, which lets PF002 and PF003 look at test files and fixtures too.
 - A state-machine parser for unified diffs that handles renames, binary files, mode changes, quoted and non-ASCII paths, CRLF content and files without a trailing newline.
 - Rules, all limited to the lines a change adds:
-  - PF001 known credential formats, PF002 hardcoded credential assignments, PF003 high-entropy strings.
+  - PF001 known credential formats, PF002 hardcoded credential assignments (also in shell commands, URL query strings and HTTP Basic and Bearer values), PF003 high-entropy strings.
   - PF004 debugger statements, PF005 debug output.
   - PF006 TODO-style comments.
   - PF007 large files, PF008 unexpected binary files.
@@ -32,4 +32,4 @@ First version.
 - `preflight init`: writes a documented `.preflight.toml`; `--install-hook` installs a pre-commit hook and never replaces an existing one without `--force`.
 - A hook definition for the pre-commit framework.
 - A reproducible benchmark of secret detection (`python -m benchmark`): 107 labelled diffs, scored for git-preflight and, when installed, gitleaks and detect-secrets.
-- The same comparison on Samsung's CredData, a third-party dataset that is downloaded separately (`python -m benchmark --creddata DIR`).
+- The same comparison on Samsung's CredData, a third-party dataset that is downloaded separately (`python -m benchmark --creddata DIR`), one split at a time (`--split`), with and without `--include-tests`, and compared with the scores before tuning (`--before`).
