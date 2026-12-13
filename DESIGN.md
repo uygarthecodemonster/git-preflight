@@ -434,7 +434,7 @@ With `--include-tests`, the same changes moved the tuning split from 81.2% preci
 
 **Not tried, on purpose.** About 750 of the missed lines on the tuning split have values made only of letters, which PF002 does not report because a value made of words is an identifier or prose far more often than a password. In CredData such values look different from what was committed: each credential is replaced character by character, letters by random letters and digits by random digits. A password that was a word, such as `sunshine`, arrives as random letters such as `qwkfjrpd`. A rule that reported random-looking letters would find CredData's replacements, while the originals were words that nothing tells apart from prose, so it was left alone. Missed lines whose name is not a credential name at all (`id`, `nonce`, `salt`, `Key` in crypto test vectors) were also left alone: they are labelled as credentials by CredData's rules, but preflight treats an identifier as an identifier.
 
-**The held-out run.** After the last rule change the tuning split was run through the real benchmark, to check that it matched the script, and then the held-out split was run once. Nothing was changed after that run. The results file reports both, with the training split marked as seen during tuning.
+**The held-out run.** After the last rule change the tuning split was run through the real benchmark, at commit `c7d6d29`, to check that it matched the script, and then the held-out split was run once, at commit `85aecb7`. The rules were last changed in `1b711e8`, and nothing under `src/` differs between those three commits. No rule was changed in response to the held-out result. Two bugs found afterwards were fixed later (below); the held-out figures were measured before those fixes and do not include them. The results file reports both splits, with the training split marked as seen during tuning, and names the commit of each run.
 
 | Blocking findings, by line | Before tuning | After |
 | --- | --- | --- |
@@ -443,12 +443,22 @@ With `--include-tests`, the same changes moved the tuning split from 81.2% preci
 | Held-out split, precision | 84.6% | 83.9% |
 | Held-out split, recall | 16.9% | 17.5% |
 
-**Two regressions, found after the held-out run and left in.** Comparing the positions before and after showed that the changes also lost credentials preflight used to find: 2 on the tuning split and 8 on the held-out split, against 214 and 27 gained. The two on the tuning split were inspected and have two causes, both in the changes above:
+**Two regressions, found after the held-out run and fixed after it.** Comparing the positions before and after showed that the changes also lost credentials preflight used to find: 2 on the tuning split and 8 on the held-out split, against 214 and 27 gained. The two on the tuning split were inspected and have two causes, both in the changes above:
 
-- A value made of letters joined by a colon, such as `auth_token: 'abc:defghi'`, now counts as words. The colon was added as a separator between words for IAM action names (`iam:GetUser`).
+- A value made of letters joined by a colon, such as `kestrel:harbourmaster` under the name `auth_token`, now counts as words. The colon was added as a separator between words for IAM action names (`iam:GetUser`).
 - A percent-encoded password in a URL, such as `%C3%B1`, now counts as a reference to a batch variable, because `%C3%` has the shape of `%NAME%`. PF001 then skips the URL.
 
-The held-out losses were not inspected; their categories (six tokens or secrets, two URL credentials) fit the same two causes. Both are bugs and easy to fix, but fixing them now would be a change made after seeing the held-out result, so they are left in and the figures above stand as measured. The tuning script compared totals per change and never listed the credentials a change lost, which is how both slipped through: each change found more than it lost.
+The held-out losses were not inspected; their categories (six tokens or secrets, two URL credentials) fit the same two causes. The tuning script compared totals per change and never listed the credentials a change lost, which is how both slipped through: each change found more than it lost.
+
+Both were left in when the held-out figures were published, so those figures include them. They were then fixed as ordinary bugs, with unit tests, after the held-out run:
+
+| Commit | Fix | Tuning split, blocking: precision, recall, found |
+| --- | --- | --- |
+| — | Before the fixes | 88.0%, 18.1%, 2,236 |
+| `fd32465` `fix(rules): stop reading colon-joined letters as words in PF002` | A colon joins words only before a capital, as in `service:Action`. | 88.0%, 18.2%, 2,239 |
+| `981d3a4` `fix(rules): stop reading percent escapes as batch variables` | A two-digit hex name next to another escape, as in `%C3%B1`, is percent-encoding. | 88.0%, 18.2%, 2,240 |
+
+The held-out split was not run again, so its figures still describe the rules at `85aecb7`. Running it again now would make it a split that was seen after changes, and the point of holding it out was that it is seen once.
 
 ### Reproducing it
 
@@ -488,7 +498,7 @@ python -m benchmark --creddata /path/to/CredData --findings after-tuning.json \
 - Multi-line strings and block comments are not tracked across lines. A debug call or a TODO marker on a line inside a triple-quoted string is still reported, because the string opened on an earlier line.
 - A password made of ordinary words without a telling name is not detected. Neither is a bare hex secret without one.
 - Credentials without a provider format are the weakest area. On CredData, preflight finds between 5% and 13% of the lines labelled as a generic key, password or secret.
-- Two known regressions from tuning on CredData are left in (see [Tuning on CredData](#tuning-on-creddata)): a letters-only `name:value` pair counts as words, and a percent-encoded password in a URL can be mistaken for a batch variable.
+- The held-out figures on CredData were measured at `85aecb7`, before two bug fixes to the rules, and have not been measured since (see [Tuning on CredData](#tuning-on-creddata)).
 - Large changes are slow. On a 32 MB staged change preflight took about a minute, eight times as long as gitleaks.
 - PF002 and PF003 skip test paths and lockfiles by default, so an unknown-format secret pasted into a test is missed unless `--include-tests` is given.
 - A quoted base64 blob of 32 to 100 characters with no explaining word on the line can be a PF003 false positive.
