@@ -4,7 +4,7 @@ git-preflight is a precision-first pre-commit gate. It reads the change you are 
 
 It is at its best on credentials with a structure it can check: provider tokens, private keys and JSON Web Tokens, and passwords inside connection URLs such as `postgres://user:password@host`, of which it finds 85% on CredData and gitleaks none. It is weaker on credentials that have no format and are recognised only by the name in front of them, such as a generic secret or key; there [gitleaks](https://github.com/gitleaks/gitleaks) finds more. Generic passwords are the exception: preflight finds about twice as many of those as gitleaks, though far fewer than detect-secrets.
 
-On [CredData](https://github.com/Samsung/CredData), a third-party dataset of credentials labelled by others, the like-for-like comparison with gitleaks is preflight with `--include-tests`: gitleaks always scans test folders, while preflight's generic rules skip them by default. On the part of the dataset held out while preflight's rules were tuned, that gives 88.4% precision and 30.4% recall for preflight, against 80.4% and 20.1% for gitleaks. Three things limit what that shows. The held-out split is small: 65 of the dataset's 337 repositories, with 2,937 labelled credentials. `--include-tests` was itself added during the tuning, as its first change. And over the whole dataset gitleaks finds more, 45.9% of the labelled credentials against 28.9%; the difference is in test folders, and largely in one repository that holds a third of all the labels. In its default mode, preflight's blocking findings were right 83.9% of the time on the held-out split and found 17.5%. The [benchmark section](#benchmark) and the [full results](benchmark/RESULTS-CREDDATA.md) have the details, including where preflight does worse.
+On [CredData](https://github.com/Samsung/CredData), a third-party dataset of credentials labelled by others, the like-for-like comparison with gitleaks is preflight with `--include-tests`: gitleaks always scans test folders, while preflight's generic rules skip them by default. On the part of the dataset held out while preflight's rules were tuned, that gives 88.4% precision and 30.4% recall for preflight, against 80.4% and 20.1% for gitleaks. Three things limit what that shows. The held-out split is small: 65 of the dataset's 337 repositories, with 2,937 labelled credentials. `--include-tests` was itself added during the tuning, as its first change. And over the whole dataset gitleaks finds more, 45.9% of the labelled credentials against 28.9%; the difference is in test folders, and largely in one repository that holds a third of all the labels. In its default mode, preflight's blocking findings were right 83.9% of the time on the held-out split and found 17.5%. The [benchmark section](https://github.com/uygarthecodemonster/git-preflight#benchmark) and the [full results](https://github.com/uygarthecodemonster/git-preflight/blob/main/benchmark/RESULTS-CREDDATA.md) have the details, including where preflight does worse.
 
 ```console
 $ git add -A
@@ -194,7 +194,7 @@ What the numbers say, including the parts that are not flattering:
 - gitleaks found 35 secrets and flagged one benign case (the reCAPTCHA site key). It **does better than preflight in one way**: its single false alarm is fewer than the three that preflight's warnings produce. What it misses that preflight blocks are the three passwords in connection URLs and several generated passwords under names like `password` or `SECRET_KEY`.
 - detect-secrets found 37 secrets and flagged 15 benign cases. It does better on one case: it reports the unnamed random key that preflight only warns about.
 
-Read the results with their limits in mind. The dataset was written by the author of the rules, it is small and synthetic, the provider-token cases use the formats the rules were written for, and every tool runs with defaults (detect-secrets is normally used with an audited baseline, which removes repeat false positives). No rule was changed after the first run on this dataset. The rules were changed later, using the tuning split of CredData (see below); one case here, the bearer token in a `curl` header, is caught since then, and nothing else changed. Two fake key formats in the dataset were corrected after gitleaks was added, because they were unfair to it. [DESIGN.md](DESIGN.md#the-benchmark) describes how the dataset was built and in what order, and [benchmark/RESULTS.md](benchmark/RESULTS.md) lists every miss and every false alarm for each tool.
+Read the results with their limits in mind. The dataset was written by the author of the rules, it is small and synthetic, the provider-token cases use the formats the rules were written for, and every tool runs with defaults (detect-secrets is normally used with an audited baseline, which removes repeat false positives). No rule was changed after the first run on this dataset. The rules were changed later, using the tuning split of CredData (see below); one case here, the bearer token in a `curl` header, is caught since then, and nothing else changed. Two fake key formats in the dataset were corrected after gitleaks was added, because they were unfair to it. [DESIGN.md](https://github.com/uygarthecodemonster/git-preflight/blob/main/DESIGN.md#the-benchmark) describes how the dataset was built and in what order, and [benchmark/RESULTS.md](https://github.com/uygarthecodemonster/git-preflight/blob/main/benchmark/RESULTS.md) lists every miss and every false alarm for each tool.
 
 Reproduce it:
 
@@ -230,7 +230,7 @@ How this compares with published figures:
 - CredData's maintainers report 52.6% precision and 24.4% recall for gitleaks, and 14.2% and 38.1% for detect-secrets (their README, table dated April 2022). That is not the same measurement as the one above. The dataset had 4,583 labelled credentials then and has more than three times as many now, the tool versions are years apart, and they scanned a directory where this benchmark stages files.
 - On SecretBench, a different dataset, Basak et al. report 46% precision and 88% recall for gitleaks (*A Comparative Study of Software Secrets Reporting by Secret Detection Tools*, ESEM 2023). SecretBench was not measured here: its data is only released after signing a data protection agreement with its authors.
 
-[benchmark/RESULTS-CREDDATA.md](benchmark/RESULTS-CREDDATA.md) has the full tables, including the scores before and after tuning, by file, by category and by test directory. [DESIGN.md](DESIGN.md#tuning-on-creddata) describes how the tuning was done, what was tried and dropped, and two small regressions it introduced. Those were found after the held-out run and fixed after it, so the held-out figures, measured at commit `85aecb7`, do not include the fixes.
+[benchmark/RESULTS-CREDDATA.md](https://github.com/uygarthecodemonster/git-preflight/blob/main/benchmark/RESULTS-CREDDATA.md) has the full tables, including the scores before and after tuning, by file, by category and by test directory. [DESIGN.md](https://github.com/uygarthecodemonster/git-preflight/blob/main/DESIGN.md#tuning-on-creddata) describes how the tuning was done, what was tried and dropped, and two small regressions it introduced. Those were found after the held-out run and fixed after it, so the held-out figures, measured at commit `85aecb7`, do not include the fixes.
 
 Reproduce it with a copy of CredData generated by its `download_data.py`, kept outside this repository:
 
@@ -238,7 +238,7 @@ Reproduce it with a copy of CredData generated by its `download_data.py`, kept o
 python -m benchmark --creddata /path/to/CredData
 ```
 
-`--split tuning` or `--split held-out` runs one split. [DESIGN.md](DESIGN.md#reproducing-it-1) shows how the published file was made from one run per split.
+`--split tuning` or `--split held-out` runs one split. [DESIGN.md](https://github.com/uygarthecodemonster/git-preflight/blob/main/DESIGN.md#reproducing-it-1) shows how the published file was made from one run per split.
 
 ## Continuous integration
 
@@ -287,7 +287,7 @@ repos:
 
 ## How it works
 
-[DESIGN.md](DESIGN.md) explains the diff parser, the secret detection and the trade-offs behind each decision. [CONTRIBUTING.md](CONTRIBUTING.md) covers the development setup and how tests handle fake secrets.
+[DESIGN.md](https://github.com/uygarthecodemonster/git-preflight/blob/main/DESIGN.md) explains the diff parser, the secret detection and the trade-offs behind each decision. [CONTRIBUTING.md](https://github.com/uygarthecodemonster/git-preflight/blob/main/CONTRIBUTING.md) covers the development setup and how tests handle fake secrets.
 
 ## Known limits
 
@@ -298,4 +298,4 @@ repos:
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/uygarthecodemonster/git-preflight/blob/main/LICENSE).
