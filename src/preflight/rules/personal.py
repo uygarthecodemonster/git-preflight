@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from functools import cache
 
 from preflight.findings import Finding, Severity
 from preflight.models import DiffFile, DiffLine
@@ -62,11 +63,11 @@ _MAX_PHONE_DIGITS = 15  # the longest number E.164 allows
 # In North America, 555-0100 to 555-0199 after any area code are fictional.
 _FICTIONAL_PHONE = re.compile(r"^1\d{3}55501\d{2}$")
 
-# Two letters, two check digits and the account number, in groups of four
-# or written together: ``NL91 ABNA 0417 1643 00``.
-_IBAN = re.compile(
-    r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?(?![A-Za-z0-9])"
-)
+# Two letters and two check digits, then as many characters as the
+# country's IBANs have, in groups of four or written together:
+# ``NL91 ABNA 0417 1643 00``. Taking exactly that many leaves a word that
+# follows, such as ``BIC`` or ``EUR``, out of the match.
+_IBAN_START = re.compile(r"(?<![A-Za-z0-9])(?P<country>[A-Z]{2})\d{2}")
 # Lengths from the IBAN registry, by country code.
 _IBAN_LENGTHS = {
     "AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22,
@@ -154,6 +155,14 @@ def find_phone_numbers(content: str) -> list[tuple[int, int]]:
     return spans
 
 
+@cache
+def _account_number(length: int) -> re.Pattern[str]:
+    """The part of an IBAN of ``length`` characters after the check digits."""
+    groups, rest = divmod(length - 4, 4)
+    tail = f"(?: ?[A-Z0-9]{{{rest}}})" if rest else ""
+    return re.compile(f"(?: ?[A-Z0-9]{{4}}){{{groups}}}{tail}(?![A-Za-z0-9])")
+
+
 def is_valid_iban(text: str) -> bool:
     """True if ``text`` is an IBAN with the right length and check digits."""
     iban = text.replace(" ", "")
@@ -165,11 +174,18 @@ def is_valid_iban(text: str) -> bool:
 
 def find_ibans(content: str) -> list[tuple[int, int]]:
     """Spans of the valid IBANs on a line, leaving out published examples."""
-    return [
-        match.span()
-        for match in _IBAN.finditer(content)
-        if is_valid_iban(match.group()) and match.group().replace(" ", "") not in _EXAMPLE_IBANS
-    ]
+    spans: list[tuple[int, int]] = []
+    for start in _IBAN_START.finditer(content):
+        length = _IBAN_LENGTHS.get(start.group("country"))
+        if length is None or (spans and start.start() < spans[-1][1]):
+            continue
+        rest = _account_number(length).match(content, start.end())
+        if rest is None:
+            continue
+        iban = content[start.start() : rest.end()]
+        if is_valid_iban(iban) and iban.replace(" ", "") not in _EXAMPLE_IBANS:
+            spans.append((start.start(), rest.end()))
+    return spans
 
 
 _KINDS = (

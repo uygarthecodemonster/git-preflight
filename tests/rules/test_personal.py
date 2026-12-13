@@ -234,6 +234,19 @@ class TestNotAddresses:
 
 
 class TestWhatFollows:
+    @pytest.mark.parametrize(
+        ("before", "after"),
+        [("IBAN: ", " BIC: BKAUATWW"), ("IBAN ", " EUR"), ("", " PLN"), ("pay to ", ".")],
+    )
+    def test_an_iban_followed_by_a_word_is_found(self, before: str, after: str) -> None:
+        austrian = _iban("AT", "1904300234573201")
+        grouped = " ".join(austrian[i : i + 4] for i in range(0, len(austrian), 4))
+        for iban in (austrian, grouped):
+            assert _spans(find_ibans, before + iban + after) == [iban]
+
+    def test_an_iban_running_into_a_word_is_not_found(self) -> None:
+        assert find_ibans(_iban("AT", "1904300234573201") + "EUR") == []
+
     def test_a_number_running_on_into_a_word_is_not_a_phone_number(self) -> None:
         assert find_phone_numbers(DUTCH_MOBILE + "abc1") == []
         assert find_phone_numbers(DUTCH_MOBILE + "_v2") == []
@@ -245,9 +258,11 @@ class TestWhatFollows:
             "+" + "2" * 50_000,
             (" +" + "2" * 200) * 250,
             (" +" + "2" * 34) * 1_500,
+            ("AT61 " + "1904 " * 4) * 2_000,
         ],
     )
     def test_long_lines_take_linear_time(self, line: str) -> None:
         started = time.perf_counter()
         find_phone_numbers(line)
+        find_ibans(line)
         assert time.perf_counter() - started < 1.0
