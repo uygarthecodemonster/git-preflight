@@ -34,9 +34,13 @@ _BARE_VALUE_EXTENSIONS = frozenset(
 _BARE_VALUE_NAMES = frozenset({"Dockerfile", ".npmrc", ".pypirc", ".netrc"})
 
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+")
+# A credential word may carry a number (``password2``) and may be the end of
+# a name written as one word (``pgpassword``, ``apitoken``, ``secretkey``).
 _SECRET_NAME = re.compile(
-    r"(?:^|_)(?:password|passwd|pwd|passphrase|secret|token|apikey|credentials?"
-    r"|(?:api|access|auth|private|signing|encryption)_key)(?:_|$)"
+    r"(?:^|_)(?:"
+    r"[a-z]*(?:password|passwd|passphrase|secret|token|apikey|secretkey|accesskey|privatekey)"
+    r"|pwd|pass|credentials?|(?:api|access|auth|private|signing|encryption)_key"
+    r")\d*(?:_|$)"
 )
 # A word after the credential word that turns the name into metadata about
 # a secret: ``token_url``, ``passwordField``, ``secret_name``, ``token_ttl_seconds``.

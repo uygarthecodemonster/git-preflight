@@ -202,16 +202,24 @@ def test_only_added_lines_are_checked() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["password", "DB_PASSWORD", "dbPassword", "api-key", "apiKey", "APIKEY", "auth.token", "PWD"],
-)
+    [
+        "password", "DB_PASSWORD", "dbPassword", "api-key", "apiKey", "APIKEY", "auth.token",
+        "PWD", "password1", "new_password2", "DB_PASS", "smtp-pass", "PGPASSWORD", "apitoken",
+        "clientsecret", "SECRETKEY", "accesskey", "user.privatekey", "token2",
+    ],
+)  # fmt: skip
 def test_secret_names(name: str) -> None:
     assert is_secret_name(name)
 
 
 @pytest.mark.parametrize(
     "name",
-    ["passwordless", "tokens_used", "TokenType", "api_key_id", "keystore", "compass", "x", "_"],
-)
+    [
+        "passwordless", "tokens_used", "TokenType", "api_key_id", "keystore", "compass", "x", "_",
+        "bypass", "passport", "pass_count", "tokenizer", "secretary", "pgpassword_file",
+        "detokenize", "passes",
+    ],
+)  # fmt: skip
 def test_non_secret_names(name: str) -> None:
     assert not is_secret_name(name)
 
