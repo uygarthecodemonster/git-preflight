@@ -263,21 +263,23 @@ This matters more than the numbers, so it is stated exactly.
 
 1. The rules and their thresholds were written first. The entropy thresholds came from a small experiment with random strings and identifier-like strings, before any benchmark case existed.
 2. The dataset was written afterwards, by the same author, and every label was fixed before any tool was run on it.
-3. The first complete run produced the numbers that are published for preflight. **No rule, pattern, threshold or label was changed after seeing them.** The six secrets preflight misses are still missed.
+3. The first complete run produced the numbers that are published for preflight. **No rule, pattern, threshold or label was changed after seeing them.** Of the six secrets preflight missed then, five are still missed; step 8 says why the sixth is not.
 4. One thing was changed after the first run, and it concerns the competitor. detect-secrets verifies candidates online by default and drops those the provider rejects. All credentials in the dataset are synthetic, so it correctly dropped several and was scored as having missed them. It now runs with `--no-verify`. That moved it from 35 to 37 secrets found (recall 74.5% to 78.7%) and from 14 to 15 benign cases flagged (precision 71.4% to 71.2%).
 5. While the dataset file was being committed, preflight's own pre-commit check ran over the raw template file and reported template lines, for example an `api_key` assignment whose value is the template `%%random(32)%%`. Nothing was changed in response except that the file was added to this repository's ignore list. Those reports were about templates, not about the rendered cases the benchmark scores.
 6. gitleaks was added last. It was not installed when the first results were published, so it was first listed as skipped. Its first run, on the unchanged dataset, found 34 of 47 secrets and flagged one benign case.
 7. That run exposed an error in the dataset, which was then corrected. gitleaks missed the Anthropic key, and probing every token generator on its own showed that two of them did not produce the real shape: Anthropic keys end in `AA`, and OpenAI project keys have 74 characters on each side of their marker. The fakes had neither. preflight's patterns are looser and matched them anyway, so these were cases only preflight could get right. The generators now produce the real shapes and a test pins them. gitleaks went from 34 to 35 secrets found (recall 72.3% to 74.5%); the numbers of preflight and detect-secrets did not change. No label and no rule was touched.
 
+8. The rules were changed later, while tuning on the training split of CredData (see [Tuning on CredData](#tuning-on-creddata)), not on these cases. One of those changes, reading the value of `Basic` and `Bearer` authorization headers, also catches the bearer token in a `curl` header here (`curl-bearer-header`). Blocking findings went from 41 to 42 of 47 secrets (recall 87.2% to 89.4%) and all findings from 42 to 43 (recall 89.4% to 91.5%, precision 93.3% to 93.5%), with no new false alarm. `basic-auth-header-js` is still missed: preflight reads a `Basic` value only when it decodes to `user:password`, as a real one does, and the fake in this case is random base64. Making that fake realistic would change the dataset in preflight's favour, so it was left as it is.
+
 If a rule is tuned against these cases in the future, the change and the numbers before and after belong in this section.
 
 ### What the results do and do not show
 
-On this dataset preflight blocks 41 of 47 secrets and none of the 60 benign cases. gitleaks 8.30.1 finds 35 secrets and flags one benign case. detect-secrets 1.5.0 finds 37 secrets and flags 15 benign cases. The details, case by case, are in `benchmark/RESULTS.md`.
+On this dataset preflight blocks 42 of 47 secrets and none of the 60 benign cases. gitleaks 8.30.1 finds 35 secrets and flags one benign case. detect-secrets 1.5.0 finds 37 secrets and flags 15 benign cases. The details, case by case, are in `benchmark/RESULTS.md`.
 
 Reasons to read those numbers with care:
 
-- **The author of the rules chose the cases.** That is the largest weakness. It is easy to pick cases, without meaning to, that one's own tool handles. Cases expected to defeat preflight were included on purpose (a PHP `define` call, a .NET connection string, `curl -u`, a bearer header, a Basic authorization header), and they do defeat it. A dataset assembled by someone else would be better evidence.
+- **The author of the rules chose the cases.** That is the largest weakness. It is easy to pick cases, without meaning to, that one's own tool handles. Cases expected to defeat preflight were included on purpose (a PHP `define` call, a .NET connection string, `curl -u`, a bearer header, a Basic authorization header), and they did defeat it. All but the bearer header still do (step 8). A dataset assembled by someone else would be better evidence.
 - **Provider-token recall is close to circular.** The token generators are the same builders the unit tests use, so the 23 provider-format cases exercise patterns that were written for exactly those formats. Finding 23 of 23 shows the patterns work on their own definition of a token, not on tokens collected in the wild.
 - **The dataset is small.** With 47 secrets, one case is worth about two points of recall. Differences of a few points mean nothing.
 - **The content is synthetic and tidy.** Each case is a short file with one thing in it. Real diffs are larger and messier, and both false positives and misses are likelier there.
@@ -286,7 +288,7 @@ Reasons to read those numbers with care:
 - **One version of each tool.** Results are tied to the versions in the results file.
 - **Diff-awareness is not measured at all.** Every tool sees only new content in this setup. The property that preflight ignores old problems in a touched file, which is the reason for its design, is covered by the test suite and not by these numbers.
 
-Where the other tools do better: gitleaks finds the bearer token in a `curl` header (`curl-bearer-header`), which preflight does not report at all, and it flags one benign case where preflight's warnings flag three, so on precision it sits between preflight's two rows. detect-secrets finds the unnamed HMAC key (`hmac-key-unnamed-python`), which preflight reports only as a warning, so it is not among the findings that block. And the three false alarms that preflight's warnings produce (a public JWKS, a Stripe publishable key, a reCAPTCHA site key) show the limit of the entropy rule: a public identifier can be as random as a secret.
+Where the other tools do better: gitleaks finds no secret here that preflight's blocking findings miss (before step 8 it found the bearer token in a `curl` header, which preflight did not), and it flags one benign case where preflight's warnings flag three, so on precision it sits between preflight's two rows. detect-secrets finds the unnamed HMAC key (`hmac-key-unnamed-python`), which preflight reports only as a warning, so it is not among the findings that block. And the three false alarms that preflight's warnings produce (a public JWKS, a Stripe publishable key, a reCAPTCHA site key) show the limit of the entropy rule: a public identifier can be as random as a secret.
 
 ### What preflight misses, and why
 
@@ -294,11 +296,11 @@ Where the other tools do better: gitleaks finds the bearer token in a `curl` hea
 | --- | --- |
 | `php-define-password` | The credential name and its value are two arguments of a call, not an assignment. |
 | `csharp-connection-string` | `Password=...;` sits inside a larger quoted string, so the value is not the whole literal. |
-| `curl-bearer-header`, `basic-auth-header-js` | The secret follows `Bearer` or `Basic` inside a header string, with no assignment and extra characters around it. |
+| `basic-auth-header-js` | The value after `Basic` is random base64 that does not decode to `user:password`, which is what preflight checks for (step 8). |
 | `curl-basic-auth` | `user:password` after `-u` has neither a name nor a known format. |
 | `hmac-key-unnamed-python` | No telling name and no known format; only the entropy rule sees it, as a warning. |
 
-These are recorded as known gaps, not fixed, so that the published numbers stay a measurement of rules that were written without the dataset in view.
+These are recorded as known gaps and were not fixed against this dataset, so that the published numbers stay a measurement of rules that were written without the dataset in view. The one change that reached a case here came from CredData (step 8).
 
 ### Reproducing it
 
@@ -338,7 +340,7 @@ The credentials are leaks from real projects. When the dataset is generated, the
 
 Each labelled file becomes a "new file added" change. The file is copied, byte for byte, into a throwaway repository under its dataset path and staged, nothing is committed, and each tool checks what is staged with the commands of the synthetic benchmark. Line numbers in a finding are therefore the line numbers the labels use. A test checks that all three tools number lines the same way.
 
-The dataset is about one gigabyte, so the files are staged in 130 batches of up to 8 MB. Each batch is one staged change.
+The dataset is about one gigabyte, so the files are staged in batches of up to 8 MB: 131 in the published run, which stages each split on its own. Each batch is one staged change.
 
 Two scores are computed from the same findings:
 
