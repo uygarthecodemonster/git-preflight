@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from preflight.findings import Finding, Severity
 from preflight.models import DiffFile, DiffLine
 from preflight.rules.base import LineRule
+from preflight.rules.lexing import in_string, string_quotes
 from preflight.rules.secrets.values import is_placeholder, redact_spans
 
 _EMAIL = re.compile(
@@ -37,6 +38,8 @@ _PLACEHOLDER_LOCAL_PARTS = frozenset(
         "first.last", "firstname.lastname",
     }
 )  # fmt: skip
+# In Python, ``@`` outside a string or comment multiplies matrices: ``x@self.weight``.
+_MATMUL_SUFFIXES = (".py", ".pyi")
 # ``logo@2x.png`` is an image, ``app@1.2.3.js`` a bundle.
 _FILE_EXTENSIONS = frozenset(
     {
@@ -79,8 +82,13 @@ _EXAMPLE_IBANS = frozenset(
 )  # fmt: skip
 
 
-def find_emails(content: str) -> list[tuple[int, int]]:
-    """Spans of the email addresses on a line that may belong to a person."""
+def find_emails(content: str, path: str = "") -> list[tuple[int, int]]:
+    """Spans of the email addresses on a line that may belong to a person.
+
+    ``path`` is the file the line is in, when known: in Python code an
+    ``@`` outside strings and comments is an operator.
+    """
+    in_python = path.lower().endswith(_MATMUL_SUFFIXES)
     spans = []
     for match in _EMAIL.finditer(content):
         local, domain = match.group("local"), match.group("domain").lower()
@@ -96,10 +104,34 @@ def find_emails(content: str) -> list[tuple[int, int]]:
             continue
         if content[match.end() : match.end() + 1] == ":":
             continue  # an ssh remote: git@host:owner/repo
-        if content[max(0, match.start() - 3) : match.start()] == "://":
-            continue  # a user in a URL, which PF001 judges
+        if _in_url_authority(content, match.start()):
+            continue  # the user, or user:password, of a URL, which PF001 judges
+        if in_python and not _in_python_text(content, match.start(), path):
+            continue
         spans.append(match.span())
     return spans
+
+
+def _in_url_authority(content: str, position: int) -> bool:
+    """True if ``position`` follows ``scheme://`` with no path or space in between."""
+    scheme_end = content.rfind("://", 0, position)
+    if scheme_end == -1:
+        return False
+    between = content[scheme_end + 3 : position]
+    return not any(char.isspace() or char in "/@" for char in between)
+
+
+def _in_python_text(content: str, position: int, path: str) -> bool:
+    """True if ``position`` is inside a string literal or a comment of a Python line."""
+    quotes = string_quotes(path)
+    if in_string(content, position, quotes):
+        return True
+    hash_index = content.find("#")
+    while hash_index != -1 and hash_index < position:
+        if not in_string(content, hash_index, quotes):
+            return True
+        hash_index = content.find("#", hash_index + 1)
+    return False
 
 
 def find_phone_numbers(content: str) -> list[tuple[int, int]]:
@@ -134,9 +166,9 @@ def find_ibans(content: str) -> list[tuple[int, int]]:
 
 
 _KINDS = (
-    ("email address", "email addresses", find_emails),
-    ("international phone number", "international phone numbers", find_phone_numbers),
-    ("IBAN", "IBANs", find_ibans),
+    ("email address", "email addresses"),
+    ("international phone number", "international phone numbers"),
+    ("IBAN", "IBANs"),
 )
 
 
@@ -150,10 +182,16 @@ class PersonalDataRule(LineRule):
     fix = "Use a documentation value such as user@example.com, or keep the data out of the repo."
 
     def check_line(self, file: DiffFile, line: DiffLine) -> Iterator[Finding]:
+        content = line.content
+        every_kind = (
+            find_emails(content, file.path),
+            find_phone_numbers(content),
+            find_ibans(content),
+        )
         found = [
             (one if len(spans) == 1 else many, spans)
-            for one, many, find in _KINDS
-            if (spans := find(line.content))
+            for (one, many), spans in zip(_KINDS, every_kind, strict=True)
+            if spans
         ]
         if not found:
             return

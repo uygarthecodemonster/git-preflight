@@ -49,9 +49,9 @@ def _run(file: DiffFile) -> list[Finding]:
     return list(PersonalDataRule().check_file(file, RuleContext(files=(file,))))
 
 
-def _spans(find: object, text: str) -> list[str]:
+def _spans(find: object, text: str, *path: str) -> list[str]:
     assert callable(find)
-    return [text[start:end] for start, end in find(text)]
+    return [text[start:end] for start, end in find(text, *path)]
 
 
 class TestEmails:
@@ -196,3 +196,36 @@ def test_personal_data_is_kept_out_of_the_secret_benchmarks() -> None:
         '"line": 1, "blocking": false}]}'
     )
     assert parse_preflight(report, blocking_only=False) == []
+
+
+class TestNotAddresses:
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "w = 'https://deploy:" + "Xk9pLm2Q" + AT + "git.acme-industries.nl/repo.git'",
+            "REDIS_URL=redis://default:" + "Xk9pLm2Qr" + AT + "cache.acme-industries.io",
+            "git clone https://x-access-token:" + "abc123" + AT + "github.com/o/r.git",
+        ],
+    )
+    def test_the_user_of_a_url_is_not_an_address(self, line: str) -> None:
+        assert find_emails(line) == []
+
+    def test_an_address_after_a_url_is_found(self) -> None:
+        line = f"see https://acme-industries.nl/team or write to {ADA}"
+        assert _spans(find_emails, line) == [ADA]
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "scores = (q" + AT + "k.transpose(-2, -1)) * scale",
+            "y = x" + AT + "self.weight",
+            "out = inputs" + AT + "self.kernel + bias",
+        ],
+    )
+    def test_a_matrix_product_in_python_is_not_an_address(self, line: str) -> None:
+        assert find_emails(line, "model.py") == []
+        assert find_emails(line, "notes.md") != []
+
+    @pytest.mark.parametrize("line", [f'AUTHOR = "{ADA}"', f"x = 1  # ask {ADA}", f"'''{ADA}'''"])
+    def test_an_address_in_a_python_string_or_comment_is_found(self, line: str) -> None:
+        assert _spans(find_emails, line, "setup.py") == [ADA]
