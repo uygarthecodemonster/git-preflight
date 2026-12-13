@@ -19,11 +19,13 @@ def run_rules(
     *,
     file_sizes: Mapping[str, int] | None = None,
     rules: Sequence[Rule] | None = None,
+    include_tests: bool = False,
 ) -> list[Finding]:
     """Check every file with every enabled rule.
 
     The result is sorted by path, line and rule ID, so the same diff always
     produces the same report regardless of rule registration order.
+    ``include_tests`` lets the rules that skip test files check them too.
     """
     config = config or Config()
     enabled = [
@@ -33,6 +35,7 @@ def run_rules(
         files=tuple(files),
         max_file_size=config.max_file_size,
         file_sizes=file_sizes or {},
+        include_tests=include_tests,
     )
     ignored = GlobSet(config.ignore)
     findings: list[Finding] = []

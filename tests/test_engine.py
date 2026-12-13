@@ -49,7 +49,9 @@ class ContextProbe(Rule):
     def check_file(self, file: DiffFile, context: RuleContext) -> Iterator[Finding]:
         size = context.file_sizes.get(file.path)
         yield self.finding(
-            file, f"{len(context.files)} files, limit {context.max_file_size}, {size}"
+            file,
+            f"{len(context.files)} files, limit {context.max_file_size}, {size}"
+            + (", tests included" if context.include_tests else ""),
         )
 
 
@@ -105,6 +107,14 @@ def test_context_carries_files_sizes_and_the_size_limit() -> None:
         "2 files, limit 1024, 7",
         "2 files, limit 1024, None",
     ]
+
+
+def test_include_tests_reaches_the_rules() -> None:
+    files = [added_file("a.txt", ["x"])]
+    (finding,) = run_rules(files, include_tests=True, rules=[ContextProbe()])
+    assert finding.message.endswith(", tests included")
+    (finding,) = run_rules(files, rules=[ContextProbe()])
+    assert not finding.message.endswith(", tests included")
 
 
 def test_registered_rules_run_by_default() -> None:

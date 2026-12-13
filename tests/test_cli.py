@@ -73,6 +73,14 @@ class TestExitCodes:
         in_repo.stage()
         assert invoke("check", "--strict")[0] == EXIT_OK
 
+    def test_include_tests_blocks_on_a_named_secret_in_a_fixture(self, in_repo: GitRepo) -> None:
+        in_repo.write("tests/fixtures/settings.py", f'password = "{tokens.pseudo_random(20)}"\n')
+        in_repo.stage()
+        assert invoke("check")[0] == EXIT_OK
+        code, output = invoke("check", "--include-tests")
+        assert code == EXIT_FINDINGS
+        assert "PF002" in output
+
 
 class TestComparisonModes:
     @pytest.fixture

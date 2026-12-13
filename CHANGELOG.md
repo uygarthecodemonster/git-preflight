@@ -13,6 +13,7 @@ First version.
 ### Added
 
 - `preflight check`, the default command: checks staged changes, or `--unstaged`, `--all`, or `--branch BASE`.
+- `--include-tests`, which lets PF002 and PF003 look at test files and fixtures too.
 - A state-machine parser for unified diffs that handles renames, binary files, mode changes, quoted and non-ASCII paths, CRLF content and files without a trailing newline.
 - Rules, all limited to the lines a change adds:
   - PF001 known credential formats, PF002 hardcoded credential assignments, PF003 high-entropy strings.

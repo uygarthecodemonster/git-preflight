@@ -149,6 +149,14 @@ def check(
         typer.Option("--quiet", "-q", help="Show only blocking findings; print nothing if clean."),
     ] = False,
     strict: Annotated[bool, typer.Option("--strict", help="Treat warnings as blocking.")] = False,
+    include_tests: Annotated[
+        bool,
+        typer.Option(
+            "--include-tests",
+            help="Also look for secrets by name and randomness (PF002, PF003) in test files "
+            "and fixtures, which those rules skip by default.",
+        ),
+    ] = False,
     output_format: Annotated[
         OutputFormat, typer.Option("--format", "-f", help="Report format.")
     ] = OutputFormat.TERMINAL,
@@ -170,7 +178,7 @@ def check(
     """
     source = _select_source(unstaged, all_changes, branch)
     try:
-        result = run_check(Path.cwd(), source, config_path=config)
+        result = run_check(Path.cwd(), source, config_path=config, include_tests=include_tests)
     except (GitError, ConfigError, DiffParseError) as error:
         fail(error)
     blocking = result.is_blocking(strict=strict)

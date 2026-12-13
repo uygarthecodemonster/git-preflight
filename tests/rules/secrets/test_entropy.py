@@ -137,6 +137,21 @@ def test_generated_and_test_files_are_skipped(path: str) -> None:
     assert _run(added_file(path, [f'value = "{SECRET}"'])) == []
 
 
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("tests/test_client.py", 1),
+        ("tests/fixtures/payload.json", 1),
+        ("package-lock.json", 0),
+        ("static/app.min.js", 0),
+    ],
+)
+def test_include_tests_checks_test_files_but_not_generated_ones(path: str, expected: int) -> None:
+    file = added_file(path, [f'value = "{SECRET}"'])
+    context = RuleContext(files=(file,), include_tests=True)
+    assert len(list(HighEntropyRule().check_file(file, context))) == expected
+
+
 def test_only_added_lines_are_checked() -> None:
     line = f'client = Client("{SECRET}")'
     assert _run(modified_file("client.py", context=[line], removed=[line], added=["x = 1"])) == []

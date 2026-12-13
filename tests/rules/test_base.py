@@ -43,6 +43,7 @@ def test_context_defaults() -> None:
     assert context.files == ()
     assert context.max_file_size == DEFAULT_MAX_FILE_SIZE == 512_000
     assert context.file_sizes == {}
+    assert context.include_tests is False
 
 
 def test_finding_carries_the_rule_identity_and_line() -> None:
@@ -66,6 +67,37 @@ def test_line_rule_only_sees_added_lines() -> None:
 
 def test_line_rule_honours_applies_to() -> None:
     assert _run(ShoutRule(), added_file("notes.md", ["LOUD"])) == []
+
+
+class GuessingRule(ShoutRule):
+    """A rule that skips test files unless asked to include them."""
+
+    skips_test_files = True
+
+
+class TestSkippingTestFiles:
+    LINES = ("SHOUT",)
+
+    def test_rules_check_test_files_unless_they_opt_out(self) -> None:
+        assert ShoutRule.skips_test_files is False
+        assert len(_run(ShoutRule(), added_file("tests/notes.txt", self.LINES))) == 1
+
+    def test_opted_out_rules_skip_test_files(self) -> None:
+        for path in ("tests/notes.txt", "fixtures/notes.txt", "spec/notes.txt"):
+            assert _run(GuessingRule(), added_file(path, self.LINES)) == []
+
+    def test_opted_out_rules_still_check_other_files(self) -> None:
+        assert len(_run(GuessingRule(), added_file("docs/notes.txt", self.LINES))) == 1
+
+    def test_include_tests_lifts_the_skip(self) -> None:
+        file = added_file("tests/notes.txt", self.LINES)
+        context = RuleContext(files=(file,), include_tests=True)
+        assert len(list(GuessingRule().check_file(file, context))) == 1
+
+    def test_include_tests_does_not_override_applies_to(self) -> None:
+        file = added_file("tests/notes.md", self.LINES)
+        context = RuleContext(files=(file,), include_tests=True)
+        assert list(GuessingRule().check_file(file, context)) == []
 
 
 def test_line_rule_skips_binary_files() -> None:

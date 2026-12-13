@@ -67,6 +67,15 @@ class TestRunCheck:
             ("settings.py", 1, "PF001"),
         ]
 
+    def test_include_tests_checks_fixtures_for_named_secrets(self, repo: GitRepo) -> None:
+        repo.write("tests/fixtures/settings.py", f'password = "{tokens.pseudo_random(20)}"\n')
+        repo.stage()
+        assert run_check(repo.root, DiffSource()).findings == ()
+        findings = run_check(repo.root, DiffSource(), include_tests=True).findings
+        assert [(f.path, f.line, f.rule_id) for f in findings] == [
+            ("tests/fixtures/settings.py", 1, "PF002")
+        ]
+
     def test_runs_from_a_subdirectory(self, repo: GitRepo) -> None:
         repo.write("pkg/notes.md", "# TODO: write\n")
         repo.stage()

@@ -8,7 +8,7 @@ from itertools import pairwise
 
 from preflight.findings import Finding, Severity
 from preflight.models import DiffFile, DiffLine
-from preflight.paths import is_lockfile, is_test_path
+from preflight.paths import is_lockfile
 from preflight.rules.base import LineRule
 from preflight.rules.secrets.generic import allows_bare_values, find_assignments
 from preflight.rules.secrets.tokens import find_known_tokens
@@ -76,12 +76,13 @@ class HighEntropyRule(LineRule):
     description = "An added line contains a random-looking string that may be a secret."
     default_severity = Severity.WARNING
     fix = "If this is a credential, remove and rotate it; otherwise add an ignore comment."
+    skips_test_files = True
 
     def applies_to(self, file: DiffFile) -> bool:
         path = file.path.lower()
         if path.endswith(_GENERATED_SUFFIXES):
             return False
-        return not (is_lockfile(file.path) or is_test_path(file.path))
+        return not is_lockfile(file.path)
 
     def check_line(self, file: DiffFile, line: DiffLine) -> Iterator[Finding]:
         content = line.content

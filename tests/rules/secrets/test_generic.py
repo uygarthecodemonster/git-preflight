@@ -170,6 +170,22 @@ def test_test_files_and_lockfiles_are_skipped(path: str) -> None:
     assert _run(added_file(path, [f'password = "{SECRET}"', f"PASSWORD={SECRET}"])) == []
 
 
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("tests/test_auth.py", 1),
+        ("src/auth/login_test.go", 1),
+        ("tests/fixtures/settings.env", 2),
+        ("package-lock.json", 0),
+        ("poetry.lock", 0),
+    ],
+)
+def test_include_tests_checks_test_files_but_not_lockfiles(path: str, expected: int) -> None:
+    file = added_file(path, [f'password = "{SECRET}"', f"PASSWORD={SECRET}"])
+    context = RuleContext(files=(file,), include_tests=True)
+    assert len(list(GenericSecretRule().check_file(file, context))) == expected
+
+
 def test_only_added_lines_are_checked() -> None:
     line = f'password = "{SECRET}"'
     assert _run(modified_file("settings.py", context=[line], removed=[line], added=["x = 1"])) == []

@@ -69,6 +69,7 @@ preflight --branch main        # everything on this branch since it left main
 | --- | --- |
 | `--strict` | Warnings block too. |
 | `--quiet`, `-q` | Show only blocking findings; print nothing when the change passes. |
+| `--include-tests` | Also look for secrets by name and randomness (PF002, PF003) in test files and fixtures, which those rules skip by default. |
 | `--format`, `-f` | `terminal` (default), `json` or `sarif`. |
 | `--output`, `-o FILE` | Write the report to a file (UTF-8, LF) instead of stdout. |
 | `--config`, `-c FILE` | Use this config file instead of the discovered one. |

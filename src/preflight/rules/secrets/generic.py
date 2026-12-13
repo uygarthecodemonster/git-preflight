@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 
 from preflight.findings import Finding, Severity
 from preflight.models import DiffFile, DiffLine
-from preflight.paths import is_lockfile, is_test_path
+from preflight.paths import is_lockfile
 from preflight.rules.base import LineRule
 from preflight.rules.secrets.tokens import find_known_tokens
 from preflight.rules.secrets.values import is_placeholder, redact_spans
@@ -125,11 +125,13 @@ class GenericSecretRule(LineRule):
     description = "An added line assigns a literal value to a credential-like name."
     default_severity = Severity.ERROR
     fix = "Load the value from the environment or a secret manager instead of hardcoding it."
+    # Fixtures hold dummy credentials. Known provider formats are still
+    # caught there by PF001.
+    skips_test_files = True
 
     def applies_to(self, file: DiffFile) -> bool:
-        # Lockfiles hold hashes and fixtures hold dummy credentials. Known
-        # provider formats are still caught there by PF001.
-        return not (is_lockfile(file.path) or is_test_path(file.path))
+        # Lockfiles hold hashes, never credentials assigned to a name.
+        return not is_lockfile(file.path)
 
     def check_line(self, file: DiffFile, line: DiffLine) -> Iterator[Finding]:
         assignments = find_assignments(line.content, bare_values=allows_bare_values(file.path))

@@ -9,6 +9,7 @@ from typing import ClassVar
 
 from preflight.findings import Finding, Severity
 from preflight.models import DiffFile, DiffLine
+from preflight.paths import is_test_path
 
 DEFAULT_MAX_FILE_SIZE = 500 * 1024
 _MAX_SNIPPET_LENGTH = 200
@@ -20,12 +21,14 @@ class RuleContext:
 
     ``files`` is the whole change, for rules that relate files to each other.
     ``file_sizes`` maps a path to the size in bytes of its new version, when
-    the caller could ask git for it.
+    the caller could ask git for it. ``include_tests`` asks the rules that
+    skip test files by default to check them too.
     """
 
     files: tuple[DiffFile, ...] = ()
     max_file_size: int = DEFAULT_MAX_FILE_SIZE
     file_sizes: Mapping[str, int] = field(default_factory=dict)
+    include_tests: bool = False
 
 
 class Rule(ABC):
@@ -76,7 +79,13 @@ class LineRule(Rule):
 
     Only added lines are visited, so nobody is blamed for code they did not
     touch.
+
+    Rules that judge a value by its name or its randomness set
+    ``skips_test_files``: tests and fixtures are full of dummy values that
+    look real. The skip is lifted when the context says ``include_tests``.
     """
+
+    skips_test_files: ClassVar[bool] = False
 
     def applies_to(self, file: DiffFile) -> bool:
         """Return False to skip a file entirely, for example by extension."""
@@ -84,6 +93,8 @@ class LineRule(Rule):
 
     def check_file(self, file: DiffFile, context: RuleContext) -> Iterator[Finding]:
         if file.is_binary or not self.applies_to(file):
+            return
+        if self.skips_test_files and not context.include_tests and is_test_path(file.path):
             return
         for line in file.added_lines:
             yield from self.check_line(file, line)

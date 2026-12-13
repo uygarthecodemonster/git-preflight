@@ -39,11 +39,17 @@ class CheckResult:
         return CheckResult(self.source, self.files, errors)
 
 
-def run_check(cwd: Path, source: DiffSource, *, config_path: Path | None = None) -> CheckResult:
+def run_check(
+    cwd: Path,
+    source: DiffSource,
+    *,
+    config_path: Path | None = None,
+    include_tests: bool = False,
+) -> CheckResult:
     """Check the changes selected by ``source`` in the repository at ``cwd``."""
     root = repo_root(cwd)
     config = load_config(root, config_path)
     files = parse_diff(read_diff(root, source))
     sizes = file_sizes(root, (file.new_path for file in files if file.new_path), source)
-    findings = run_rules(files, config, file_sizes=sizes)
+    findings = run_rules(files, config, file_sizes=sizes, include_tests=include_tests)
     return CheckResult(source=source, files=tuple(files), findings=tuple(findings))
