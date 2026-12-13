@@ -24,7 +24,8 @@ def plain_text(text: str) -> str:
 
     Reports that preflight prints itself are compared as they are, because
     their styling is part of what those tests check. ``GITHUB_ACTIONS`` does
-    not change them; ``FORCE_COLOR`` does, since rich honours it.
+    not change them, and the ``plain_output`` fixture in ``tests/conftest.py``
+    clears ``FORCE_COLOR``, which would.
     """
     return _ANSI.sub("", text)
 

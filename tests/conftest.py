@@ -45,6 +45,25 @@ class GitRepo:
         self.git("commit", "-q", "--allow-empty", "-m", message)
 
 
+# Variables that make rich style output that is not going to a terminal, or
+# strip styling a test expects. Typer reads its own copies once, at import,
+# so its help text can still be coloured; tests.helpers.plain_text covers that.
+COLOUR_VARIABLES = ("FORCE_COLOR", "TTY_COMPATIBLE", "NO_COLOR")
+
+
+@pytest.fixture(autouse=True)
+def plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the machine's colour settings out of every test.
+
+    Tests compare the reports preflight and the benchmark print. A developer
+    or CI job with ``FORCE_COLOR`` set would otherwise get those reports
+    with escape codes and see the tests fail. Child processes inherit the
+    environment, so this covers subprocess tests too.
+    """
+    for name in COLOUR_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def isolated_git_env(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch

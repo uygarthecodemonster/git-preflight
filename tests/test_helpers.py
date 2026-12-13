@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+
 import pytest
 
+from tests.conftest import COLOUR_VARIABLES
 from tests.helpers import plain_text
 
 ESC = "\x1b"
@@ -34,3 +39,12 @@ def test_terminal_styling_is_removed(styled: str, expected: str) -> None:
 )
 def test_plain_text_is_left_alone(text: str) -> None:
     assert plain_text(text) == text
+
+
+def test_colour_settings_are_cleared_for_every_test() -> None:
+    assert not set(COLOUR_VARIABLES) & set(os.environ)
+
+
+def test_child_processes_inherit_the_cleared_settings() -> None:
+    script = f"import os, sys; sys.exit(any(n in os.environ for n in {COLOUR_VARIABLES!r}))"
+    assert subprocess.run([sys.executable, "-c", script], check=False).returncode == 0
