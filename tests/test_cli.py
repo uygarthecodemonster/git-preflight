@@ -8,12 +8,14 @@ import sys
 from pathlib import Path
 
 import pytest
+from typer import rich_utils
 from typer.testing import CliRunner
 
 from preflight import __version__, cli
 from preflight.cli import EXIT_ERROR, EXIT_FINDINGS, EXIT_OK, app
 from tests import tokens
 from tests.conftest import GitRepo
+from tests.helpers import plain_text
 
 runner = CliRunner()
 
@@ -277,8 +279,8 @@ class TestTopLevel:
     def test_help_lists_the_commands(self) -> None:
         code, output = invoke("--help")
         assert code == EXIT_OK
-        assert "check" in output
-        assert "without a command" in output
+        assert "check" in plain_text(output)
+        assert "without a command" in plain_text(output)
 
 
 class TestDefaultCommand:
@@ -303,8 +305,22 @@ class TestDefaultCommand:
         assert invoke("check", "--help")[0] == EXIT_OK
 
     def test_help_for_the_group_is_not_redirected(self) -> None:
-        output = invoke("--help")[1]
+        output = plain_text(invoke("--help")[1])
         assert "Usage: preflight [OPTIONS] COMMAND" in output
+
+    def test_help_reads_the_same_where_colour_is_forced(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The condition CI runs under, reproduced on any machine.
+
+        Typer reads ``GITHUB_ACTIONS`` once, at import, into ``FORCE_TERMINAL``.
+        Setting the variable here would be too late, so the test sets what
+        it turns into.
+        """
+        monkeypatch.setattr(rich_utils, "FORCE_TERMINAL", True)
+        output = invoke("--help")[1]
+        assert "\x1b[" in output
+        assert "Usage: preflight [OPTIONS] COMMAND" in plain_text(output)
 
 
 class TestMain:

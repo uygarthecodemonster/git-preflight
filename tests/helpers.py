@@ -1,11 +1,32 @@
-"""Builders for diffs and files used across the rule tests."""
+"""Builders for diffs and files used across the tests, and a helper for CLI text."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 from preflight.models import DiffFile
 from preflight.parser import parse_diff
+
+# Colour and style sequences ("ESC [ ... m" and friends), and the "ESC ] ... "
+# sequences terminals use for hyperlinks and titles.
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+
+def plain_text(text: str) -> str:
+    """Remove terminal styling from text that Typer rendered.
+
+    Typer draws help and usage errors with rich and forces colour when it
+    sees ``GITHUB_ACTIONS``, ``FORCE_COLOR`` or ``PY_COLORS``, even though the
+    output is captured. The same help text then reads "Usage:" on a laptop
+    and "ESC[1;33mUsage: ESC[0m" in CI. Tests that read such text compare
+    the words, so they strip the styling first.
+
+    Reports that preflight prints itself are compared as they are, because
+    their styling is part of what those tests check. ``GITHUB_ACTIONS`` does
+    not change them; ``FORCE_COLOR`` does, since rich honours it.
+    """
+    return _ANSI.sub("", text)
 
 
 def added_file(path: str, lines: Sequence[str]) -> DiffFile:

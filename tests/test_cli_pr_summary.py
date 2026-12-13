@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 
 from preflight.cli import EXIT_ERROR, EXIT_OK, app
 from tests.conftest import GitRepo
+from tests.helpers import plain_text
 
 runner = CliRunner()
 
@@ -162,4 +163,4 @@ class TestErrors:
 
 def test_help_lists_pr_summary() -> None:
     result = runner.invoke(app, ["--help"])
-    assert "pr-summary" in result.stdout
+    assert "pr-summary" in plain_text(result.stdout)
