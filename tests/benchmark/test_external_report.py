@@ -199,7 +199,7 @@ class TestComparison:
         )
         text = render_external(recorded, before)
         assert "after the last change, at commit `bbb2222`, and its result" in text
-        assert "Bugs found after that run were fixed later" in text
+        assert "A change made to the rules after the commit a run names is not in" in text
         assert "the tuning split at `aaa1111`, the held-out split at `bbb2222`." in text
 
     def test_the_section_comes_first_and_quotes_the_held_out_split(self) -> None:

@@ -168,9 +168,9 @@ def _comparison_section(after: ExternalRun, before: ExternalRun) -> str:
         "The training split was seen during tuning, so its after figures show what the "
         "changes did on the lines they were developed against and overstate what they do "
         f"elsewhere. The held-out split was run once, after the last change{held_out_commit}, "
-        "and its result was not used to change the rules. Bugs found after that run were "
-        "fixed later as ordinary bug fixes; these figures do not include those fixes, which "
-        "DESIGN.md lists. **The held-out figures are the ones to quote.** The first "
+        "and its result was not used to change the rules. A change made to the rules after "
+        "the commit a run names is not in its figures; DESIGN.md lists any such change. "
+        "**The held-out figures are the ones to quote.** The first "
         "run predates the `--include-tests` flag, so it has no figures with the flag; "
         "DESIGN.md gives the training split's, measured before the rules were changed.\n\n"
         + comparison_table(after, before)
