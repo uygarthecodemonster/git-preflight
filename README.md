@@ -1,6 +1,10 @@
 # git-preflight
 
-git-preflight is a diff-aware pre-commit and pre-PR checker: it judges only the lines your change adds, which keeps false positives low (measured in two [reproducible benchmarks](#benchmark), one of which shows that it also finds far fewer secrets than gitleaks), and it helps you ship by drafting the pull request description and flagging new code that has no matching test change.
+git-preflight is a precision-first pre-commit gate. It reads the change you are about to commit, judges only the lines it adds, and blocks the commit only on findings that are rarely wrong, so it can stay switched on. It also drafts the pull request description and points out new code that has no matching test change.
+
+It is at its best on credentials with a structure it can check: provider tokens, private keys and JSON Web Tokens, and passwords inside connection URLs such as `postgres://user:password@host`, of which it finds 85% on CredData and gitleaks none. It is weaker on credentials that have no format and are recognised only by the name in front of them, such as a generic password or API key; there [gitleaks](https://github.com/gitleaks/gitleaks) finds more.
+
+On [CredData](https://github.com/Samsung/CredData), a third-party dataset of credentials labelled by others, preflight's blocking findings were right 83.9% of the time and found 17.5% of the labelled credentials, on the part of the dataset held out while its rules were tuned. gitleaks found 20.1% at 80.4% precision there. Over the whole dataset gitleaks finds far more, 45.9% against 18.0%, most of it in test code, which preflight's generic rules skip by default. With `--include-tests`, preflight found 30.4% of the held-out credentials at 88.4% precision. The [benchmark section](#benchmark) and the [full results](benchmark/RESULTS-CREDDATA.md) have the details, including where preflight does worse.
 
 ```console
 $ git add -A
@@ -87,7 +91,7 @@ Exit codes are stable and meant for scripts:
 | ID | Name | Default | What it reports |
 | --- | --- | --- | --- |
 | PF001 | secret-token | error | A credential in a known provider format: AWS, GitHub, Stripe, Slack, GitLab, npm, PyPI, Google, SendGrid, Twilio, OpenAI, Anthropic, Hugging Face, JWTs, private key headers, passwords in URLs. |
-| PF002 | secret-assignment | error | A literal value assigned to a name such as `password`, `api_key` or `secret`. |
+| PF002 | secret-assignment | error | A literal value assigned to a name such as `password`, `api_key` or `secret`, also in shell commands and URL query strings, and an HTTP `Basic` or `Bearer` credential. |
 | PF003 | secret-entropy | warning | A random-looking string that may be a secret. |
 | PF004 | debugger-statement | error | `breakpoint()`, `pdb.set_trace()`, `debugger;`, `binding.pry` and similar. |
 | PF005 | debug-print | warning | `print`, `console.log`, `fmt.Println`, `dbg!` and similar, by file type. |
@@ -174,8 +178,8 @@ An unknown setting, an unknown rule ID or a wrong type is an error with exit cod
 
 | Tool | Precision | Recall | F1 | False positive rate | TP | FP | FN | TN |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| git-preflight (blocking findings) | 100.0% | 87.2% | 93.2% | 0.0% | 41 | 0 | 6 | 60 |
-| git-preflight (all findings) | 93.3% | 89.4% | 91.3% | 5.0% | 42 | 3 | 5 | 57 |
+| git-preflight (blocking findings) | 100.0% | 89.4% | 94.4% | 0.0% | 42 | 0 | 5 | 60 |
+| git-preflight (all findings) | 93.5% | 91.5% | 92.5% | 5.0% | 43 | 3 | 4 | 57 |
 | gitleaks 8.30.1 | 97.2% | 74.5% | 84.3% | 1.7% | 35 | 1 | 12 | 59 |
 | detect-secrets 1.5.0 | 71.2% | 78.7% | 74.7% | 25.0% | 37 | 15 | 10 | 45 |
 
@@ -183,13 +187,13 @@ An unknown setting, an unknown rule ID or a wrong type is an error with exit cod
 
 What the numbers say, including the parts that are not flattering:
 
-- preflight blocked 41 of the 47 secrets and none of the 60 benign cases.
-- It **missed six secrets**: a password in a PHP `define()` call, a password inside a .NET connection string, a bearer token in a `curl` header, `curl -u user:password`, a `Basic` authorization header, and a random key under a name that says nothing. The last one is reported as a warning; the other five are not reported at all.
+- preflight blocked 42 of the 47 secrets and none of the 60 benign cases.
+- It **missed five secrets**: a password in a PHP `define()` call, a password inside a .NET connection string, `curl -u user:password`, a `Basic` authorization header built in JavaScript, and a random key under a name that says nothing. The last one is reported as a warning; the other four are not reported at all.
 - Its warnings add three false alarms: a public JWKS, a Stripe publishable key and a reCAPTCHA site key.
-- gitleaks found 35 secrets and flagged one benign case (the reCAPTCHA site key). It **does better than preflight in two ways**: it finds the bearer token in the `curl` header, which preflight does not report at all, and its single false alarm is fewer than the three that preflight's warnings produce. What it misses that preflight blocks are the three passwords in connection URLs and several generated passwords under names like `password` or `SECRET_KEY`.
+- gitleaks found 35 secrets and flagged one benign case (the reCAPTCHA site key). It **does better than preflight in one way**: its single false alarm is fewer than the three that preflight's warnings produce. What it misses that preflight blocks are the three passwords in connection URLs and several generated passwords under names like `password` or `SECRET_KEY`.
 - detect-secrets found 37 secrets and flagged 15 benign cases. It does better on one case: it reports the unnamed random key that preflight only warns about.
 
-Read the results with their limits in mind. The dataset was written by the author of the rules, it is small and synthetic, the provider-token cases use the formats the rules were written for, and every tool runs with defaults (detect-secrets is normally used with an audited baseline, which removes repeat false positives). No rule was changed after the first run. Two fake key formats in the dataset were corrected after gitleaks was added, because they were unfair to it. [DESIGN.md](DESIGN.md#the-benchmark) describes how the dataset was built and in what order, and [benchmark/RESULTS.md](benchmark/RESULTS.md) lists every miss and every false alarm for each tool.
+Read the results with their limits in mind. The dataset was written by the author of the rules, it is small and synthetic, the provider-token cases use the formats the rules were written for, and every tool runs with defaults (detect-secrets is normally used with an audited baseline, which removes repeat false positives). No rule was changed after the first run on this dataset. The rules were changed later, using the tuning split of CredData (see below); one case here, the bearer token in a `curl` header, is caught since then, and nothing else changed. Two fake key formats in the dataset were corrected after gitleaks was added, because they were unfair to it. [DESIGN.md](DESIGN.md#the-benchmark) describes how the dataset was built and in what order, and [benchmark/RESULTS.md](benchmark/RESULTS.md) lists every miss and every false alarm for each tool.
 
 Reproduce it:
 
@@ -200,37 +204,40 @@ python -m benchmark
 
 ### On a dataset this project did not write
 
-The table above comes from cases written by the author of the rules. To check it against someone else's labels, the same tools were run on [CredData](https://github.com/Samsung/CredData) (J. Yun et al., *Project CredData: A Dataset of Credentials for Research*, Samsung, 2021): 11,024 files from 337 public repositories, in which its maintainers labelled 15,270 lines as credentials. Every file was staged as a newly added file and each tool checked the staged change with its default rules.
+The table above comes from cases written by the author of the rules. To check it against someone else's labels, the same tools were run on [CredData](https://github.com/Samsung/CredData) (J. Yun et al., *Project CredData: A Dataset of Credentials for Research*, Samsung, 2021): 11,023 files from 337 public repositories, in which its maintainers labelled 15,270 lines as credentials. Every file was staged as a newly added file and each tool checked the staged change with its default rules.
 
-Counted by labelled line, the way CredData's own benchmark counts:
+After the first run, preflight's rules for named secrets were tuned on four fifths of the repositories. The other fifth, the held-out split, was not looked at and was run once afterwards. Its figures are the ones to quote. Counted by labelled line, the way CredData's own benchmark counts, on the held-out split:
 
 | Tool | Precision | Recall | F1 | Credentials found | Reports |
 | --- | --- | --- | --- | --- | --- |
-| git-preflight (blocking findings) | 80.6% | 16.5% | 27.4% | 2,520 | 3,079 |
-| git-preflight (all findings) | 77.9% | 16.7% | 27.5% | 2,547 | 3,219 |
-| gitleaks 8.30.1 | 83.6% | 45.9% | 59.2% | 7,004 | 8,326 |
-| detect-secrets 1.5.0 | 28.6% | 23.1% | 25.6% | 3,526 | 14,213 |
+| git-preflight (blocking findings) | 83.9% | 17.5% | 29.0% | 515 | 614 |
+| git-preflight (all findings) | 79.0% | 17.7% | 28.9% | 520 | 658 |
+| git-preflight `--include-tests` (blocking findings) | 88.4% | 30.4% | 45.2% | 893 | 1,010 |
+| gitleaks 8.30.1 | 80.4% | 20.1% | 32.2% | 591 | 736 |
+| detect-secrets 1.5.0 | 31.3% | 30.9% | 31.1% | 909 | 4,635 |
 
-These results are much less favourable than the synthetic ones:
+What these results say, including the parts that are not flattering:
 
-- **preflight misses most of what is labelled.** It finds one labelled credential in six. gitleaks finds almost one in two.
-- **gitleaks is also slightly more precise** (83.6% against 80.6%). On this dataset the "few false positives" claim holds against detect-secrets, not against gitleaks.
-- **A third of the labels come from one repository**, nearly all from its test directories, and gitleaks finds most of them. Without that repository, recall is 21.7% for gitleaks, 17.0% for preflight and 34.5% for detect-secrets.
-- **Two thirds of the labels are in test directories.** CredData counts a credential in a test as real. preflight's generic rules skip test paths on purpose, and it finds 13.1% there. Outside test directories it finds 23.9%, gitleaks 21.8% and detect-secrets 32.1%.
-- **preflight is strong on fixed formats and weak on generic ones.** It finds 100% of the private keys, 98% of the JSON Web Tokens and 86% of the credentials in URLs (gitleaks: 0% of those). It finds 5% to 11% of what CredData labels as a generic key, password or secret.
+- **preflight misses most of what is labelled.** By default it finds about one labelled credential in six. Over the whole dataset gitleaks finds 45.9% and preflight 18.0%.
+- **Tuning helped little on unseen files.** On the held-out split, blocking precision went from 84.6% before tuning to 83.9% and recall from 16.9% to 17.5%. On the tuning split, which the changes were developed against, precision went from 79.6% to 88.0%.
+- **A third of the labels come from one repository**, nearly all from its test directories, and gitleaks finds most of them. Without that repository, recall over the whole dataset is 21.7% for gitleaks, 19.3% for preflight and 34.5% for detect-secrets.
+- **Two thirds of the labels are in test directories.** CredData counts a credential in a test as real. preflight's generic rules skip test paths by default, and it finds 13.0% there. With `--include-tests` it finds 27.0% there, at 91.4% precision.
+- **preflight is strong on fixed formats and weak on generic ones.** It finds 100% of the private keys, 98% of the JSON Web Tokens and 85% of the credentials in URLs (gitleaks: 0% of those). It finds 5% to 13% of what CredData labels as a generic key, password or secret; gitleaks finds 86% of the keys and 79% of the secrets.
 
 How this compares with published figures:
 
 - CredData's maintainers report 52.6% precision and 24.4% recall for gitleaks, and 14.2% and 38.1% for detect-secrets (their README, table dated April 2022). That is not the same measurement as the one above. The dataset had 4,583 labelled credentials then and has more than three times as many now, the tool versions are years apart, and they scanned a directory where this benchmark stages files.
 - On SecretBench, a different dataset, Basak et al. report 46% precision and 88% recall for gitleaks (*A Comparative Study of Software Secrets Reporting by Secret Detection Tools*, ESEM 2023). SecretBench was not measured here: its data is only released after signing a data protection agreement with its authors.
 
-No rule was changed because of these results, and the lines preflight missed were not inspected. [benchmark/RESULTS-CREDDATA.md](benchmark/RESULTS-CREDDATA.md) has the full tables, including scores by file, by category and for a held-out fifth of the repositories. [DESIGN.md](DESIGN.md#the-external-benchmark-creddata) describes the conversion and its limits.
+[benchmark/RESULTS-CREDDATA.md](benchmark/RESULTS-CREDDATA.md) has the full tables, including the scores before and after tuning, by file, by category and by test directory. [DESIGN.md](DESIGN.md#tuning-on-creddata) describes how the tuning was done, what was tried and dropped, and two small regressions it introduced that were found after the held-out run and left in.
 
 Reproduce it with a copy of CredData generated by its `download_data.py`, kept outside this repository:
 
 ```console
 python -m benchmark --creddata /path/to/CredData
 ```
+
+`--split tuning` or `--split held-out` runs one split. [DESIGN.md](DESIGN.md#reproducing-it-1) shows how the published file was made from one run per split.
 
 ## Continuous integration
 
