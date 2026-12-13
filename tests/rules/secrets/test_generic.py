@@ -161,6 +161,25 @@ def test_not_flagged(path: str, line: str) -> None:
     assert _keys(path, line) == []
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "auth_token: 'kestrel:harbourmaster'",
+        'password = "admin:hunterhunter"',
+        'secret = "granite:willow:ember"',
+    ],
+)
+def test_letters_joined_by_a_colon_are_not_taken_for_words(line: str) -> None:
+    assert len(_keys("settings.py", line)) == 1
+
+
+@pytest.mark.parametrize(
+    "value", ["iam:GetAccessKeyLastUsed", "s:PutObject", ":symbol", "sts:AssumeRole"]
+)
+def test_a_policy_action_name_is_taken_for_words(value: str) -> None:
+    assert _keys("policy.json", f'  "secret": "{value}",') == []
+
+
 def test_every_credential_on_a_line_is_reported() -> None:
     other = tokens.pseudo_random(16, seed="other")
     line = f'creds = {{"user": "admin", "password": "{SECRET}", "api_key": "{other}"}}'

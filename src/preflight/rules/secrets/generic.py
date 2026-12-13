@@ -80,8 +80,10 @@ _WEAK_VALUE_WORDS = (
 )  # fmt: skip
 _LOCATION_PREFIXES = ("/", "./", "../", "~/", "arn:")
 # Words joined by separators, optionally after a leading dot or colon:
-# ``bearer_token_v``, ``iam:GetAccessKeyLastUsed``, ``.data-api``.
-_WORDS_ONLY = re.compile(r"[.:]?[A-Za-z]+(?:[_.\-: /][A-Za-z]+)*")
+# ``bearer_token_v``, ``iam:GetAccessKeyLastUsed``, ``.data-api``. A colon
+# joins words only before a capital, as in a policy action name
+# (``service:Action``): ``abc:defghi`` has the shape of ``user:password``.
+_WORDS_ONLY = re.compile(r"[.:]?[A-Za-z]+(?:(?:[_.\- /]|:(?=[A-Z]))[A-Za-z]+)*")
 
 
 # ``Basic <base64 of user:password>`` and ``Bearer <token>``, the two schemes
