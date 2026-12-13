@@ -59,6 +59,8 @@ So the rule is simple: **no file in this repository contains a literal, token-sh
 
 Expected output in tests is safe to write literally, because preflight redacts every secret it reports: a snippet shows the first four characters and `****`.
 
+A value that is not a secret but that gitleaks reports anyway, such as a hash used as a negative case, gets `# gitleaks:allow` at the end of its line. If such a value is already in a commit, add that finding's fingerprint to `.gitleaksignore`, with a comment saying what it is, so that a scan of the full history stays clean.
+
 **Before every commit that touches fixtures, tests or benchmark data, run `preflight check` on the staged diff.** If it reports PF001 for a test file, a literal slipped in. Do not suppress it; build the value instead.
 
 If a token-shaped literal has already been committed locally, it has to be removed from the history before pushing. Rewriting is the only fix in that case, so check before you commit.

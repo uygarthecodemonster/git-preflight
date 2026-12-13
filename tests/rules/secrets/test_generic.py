@@ -127,7 +127,7 @@ def test_flagged(path: str, template: str, key: str) -> None:
         ("settings.py", 'api_key_header = "X-Api-Key-V2"'),
         ("settings.py", 'password_field = "input#pw-1234"'),
         ("settings.py", 'secret_name = "prod/db/primary-2024"'),
-        ("settings.py", 'password_hash = "5f4dcc3b5aa765d61d8327deb882cf99"'),
+        ("settings.py", 'password_hash = "5f4dcc3b5aa765d61d8327deb882cf99"'),  # gitleaks:allow
         ("app.ts", 'const tokenEndpoint = "https://login.example.com/v2/token";'),
         ("app.ts", 'const passwordRegex = "^(?=.*[0-9]).{8,64}$";'),
         ("k8s.yaml", "secretKeyRef: db-credentials-v2"),

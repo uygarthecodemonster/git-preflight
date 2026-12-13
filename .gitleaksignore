@@ -1,0 +1,7 @@
+# Findings that gitleaks reports and that are not secrets. One fingerprint per line.
+#
+# A 32-character hex hash in a test of PF002: "password_hash = <hash>" is a
+# case that must not be reported, because a hash is metadata about a
+# password, not the password. It was added in b1c3d79; the line still in the
+# tree carries a gitleaks:allow comment.
+b1c3d79ec8ad9d666c662646c53ab121c607d832:tests/rules/secrets/test_generic.py:generic-api-key:113
