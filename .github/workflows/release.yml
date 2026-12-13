@@ -1,0 +1,103 @@
+name: Release
+
+# Publishing a GitHub release tests the code, builds the sdist and the
+# wheel, installs and runs each of them, and then uploads them to PyPI.
+# The upload uses Trusted Publishing: PyPI accepts a short-lived token that
+# GitHub issues to this workflow, so no API token is stored anywhere. PyPI
+# must list this repository, this workflow file and the "pypi" environment
+# as a trusted publisher of git-preflight.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test on Python ${{ matrix.python-version }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Check formatting
+        run: ruff format --check .
+
+      - name: Type check
+        run: mypy
+
+      - name: Test with coverage
+        run: pytest --cov
+
+  build:
+    name: Build and check the package
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      # Passed through the environment, never pasted into a script: a tag
+      # name may contain characters that a shell would run.
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check that the tag, the version and the changelog agree
+        run: bash .github/scripts/check-release.sh "$TAG"
+
+      - name: Build the sdist and the wheel
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+
+      - name: Install each package in a fresh environment and run it
+        run: |
+          version="${TAG#v}"
+          for package in dist/*.whl dist/*.tar.gz; do
+            bash .github/scripts/smoke-test.sh "$package" "$version"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/git-preflight/
+    permissions:
+      # Lets the job ask GitHub for the token that PyPI trusts.
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
