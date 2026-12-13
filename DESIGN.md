@@ -443,10 +443,10 @@ With `--include-tests`, the same changes moved the tuning split from 81.2% preci
 | Held-out split, precision | 84.6% | 83.9% |
 | Held-out split, recall | 16.9% | 17.5% |
 
-**Two regressions, found after the held-out run and fixed after it.** Comparing the positions before and after showed that the changes also lost credentials preflight used to find: 2 on the tuning split and 8 on the held-out split, against 214 and 27 gained. The two on the tuning split were inspected and have two causes, both in the changes above:
+**Two regressions, found after the held-out run and fixed after it.** Comparing the positions before and after showed that the changes also lost credentials preflight used to find: 2 on the tuning split and 8 on the held-out split, against 214 and 27 gained. The two on the tuning split were inspected and had two causes, both in the changes above:
 
-- A value made of letters joined by a colon, such as `kestrel:harbourmaster` under the name `auth_token`, now counts as words. The colon was added as a separator between words for IAM action names (`iam:GetUser`).
-- A percent-encoded password in a URL, such as `%C3%B1`, now counts as a reference to a batch variable, because `%C3%` has the shape of `%NAME%`. PF001 then skips the URL.
+- A value made of letters joined by a colon, such as `kestrel:harbourmaster` under the name `auth_token`, counted as words. The colon had been added as a separator between words for IAM action names (`iam:GetUser`).
+- A percent-encoded password in a URL, such as `%C3%B1`, counted as a reference to a batch variable, because `%C3%` has the shape of `%NAME%`. PF001 then skipped the URL.
 
 The held-out losses were not inspected; their categories (six tokens or secrets, two URL credentials) fit the same two causes. The tuning script compared totals per change and never listed the credentials a change lost, which is how both slipped through: each change found more than it lost.
 
@@ -457,6 +457,7 @@ Both were left in when the held-out figures were published, so those figures inc
 | — | Before the fixes | 88.0%, 18.1%, 2,236 |
 | `fd32465` `fix(rules): stop reading colon-joined letters as words in PF002` | A colon joins words only before a capital, as in `service:Action`. | 88.0%, 18.2%, 2,239 |
 | `981d3a4` `fix(rules): stop reading percent escapes as batch variables` | A two-digit hex name next to another escape, as in `%C3%B1`, is percent-encoding. | 88.0%, 18.2%, 2,240 |
+| `c4f5c87` `fix(rules): skip resource paths and scopes the colon fix exposed` | Found in review: `fd32465` also exposed `classpath:app.key` and `read:org`, which had passed as words. `classpath:` and `file:` now mark a location, and a name ending in `scopes` describes a credential. | 88.0%, 18.2%, 2,240 (one false report fewer) |
 
 The held-out split was not run again, so its figures still describe the rules at `85aecb7`. Running it again now would make it a split that was seen after changes, and the point of holding it out was that it is seen once.
 
