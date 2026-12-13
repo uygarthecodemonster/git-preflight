@@ -40,7 +40,7 @@ _PLACEHOLDER_LOCAL_PARTS = frozenset(
         "first.last", "firstname.lastname",
     }
 )  # fmt: skip
-# In Python, ``@`` outside a string or comment multiplies matrices: ``x@self.weight``.
+# In Python, ``@`` outside a string or comment multiplies matrices: ``x@w.T``.
 _MATMUL_SUFFIXES = (".py", ".pyi")
 # ``logo@2x.png`` is an image, ``app@1.2.3.js`` a bundle.
 _FILE_EXTENSIONS = frozenset(
