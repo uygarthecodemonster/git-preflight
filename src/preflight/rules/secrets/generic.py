@@ -58,7 +58,9 @@ _WEAK_VALUE_WORDS = (
     "test", "demo", "default", "undefined", "localhost",
 )  # fmt: skip
 _LOCATION_PREFIXES = ("/", "./", "../", "~/", "arn:")
-_WORDS_ONLY = re.compile(r"[A-Za-z]+(?:[_.\- ][A-Za-z]+)*")
+# Words joined by separators, optionally after a leading dot or colon:
+# ``bearer_token_v``, ``iam:GetAccessKeyLastUsed``, ``.data-api``.
+_WORDS_ONLY = re.compile(r"[.:]?[A-Za-z]+(?:[_.\-: /][A-Za-z]+)*")
 
 
 @dataclass(frozen=True)
@@ -112,9 +114,21 @@ def _is_secret_value(value: str) -> bool:
         return False
     if "://" in value or value.startswith(_LOCATION_PREFIXES):
         return False
+    if _is_natural_language(value):
+        return False
     # A value made only of words is an identifier or prose far more often
     # than a password, and nothing distinguishes the two.
     return _WORDS_ONLY.fullmatch(value) is None
+
+
+def _is_natural_language(value: str) -> bool:
+    """True for text in a language other than English, such as a translated label.
+
+    Translation files map keys like ``currentPassword`` to the word for it
+    in another language. Generated secrets use ASCII, so a letter outside it
+    marks the value as text written for people.
+    """
+    return any(char.isalpha() and not char.isascii() for char in value)
 
 
 class GenericSecretRule(LineRule):

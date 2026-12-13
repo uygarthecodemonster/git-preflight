@@ -104,6 +104,11 @@ def test_flagged(path: str, template: str, key: str) -> None:
         ("settings.py", 'secret = "production-database"'),
         ("app.js", 'const password = "Please enter it";'),
         ("app.js", 'label = { password: "Wachtwoord" };'),
+        ("app.js", 'label = { password: "Lösenord1" };'),
+        ("i18n/is.json", '  "lockRoomPassword": "Lykilorð",'),
+        ("i18n/ja.json", '  "sessionToken": "セッショントークン",'),
+        ("policy.json", '  "GetAccessKeyLastUsed": "iam:GetAccessKeyLastUsed",'),
+        ("app.js", "var DATA_API_KEY = '.data-api';"),
         # metadata about a secret, not the secret
         ("settings.py", 'PASSWORD_FILE = "/run/secrets/db-password-1"'),
         ("settings.py", 'token_url = "https://auth.example.com/oauth2/v1/token"'),
