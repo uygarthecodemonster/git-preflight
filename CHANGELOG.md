@@ -6,7 +6,7 @@ Rule IDs, exit codes, config keys and the JSON `schema_version` are the public i
 
 ## [Unreleased]
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-13
 
 First version.
 
@@ -35,3 +35,6 @@ First version.
 - A hook definition for the pre-commit framework.
 - A reproducible benchmark of secret detection (`python -m benchmark`): 107 labelled diffs, scored for git-preflight and, when installed, gitleaks and detect-secrets.
 - The same comparison on Samsung's CredData, a third-party dataset that is downloaded separately (`python -m benchmark --creddata DIR`), one split at a time (`--split`), with and without `--include-tests`, and compared with the scores before tuning (`--before`).
+
+[Unreleased]: https://github.com/uygarthecodemonster/git-preflight/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/uygarthecodemonster/git-preflight/releases/tag/v0.1.0
