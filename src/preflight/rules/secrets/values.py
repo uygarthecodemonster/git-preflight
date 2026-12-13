@@ -27,8 +27,12 @@ _COMMON_DEV_VALUES = frozenset(
     }
 )  # fmt: skip
 _REPEATED_CHARACTER = re.compile(r"(.)\1{5,}")
-# A Windows batch variable: ``%RANDOM%``, ``%DB_PASSWORD%``.
-_BATCH_VARIABLE = re.compile(r"%[A-Za-z_][A-Za-z0-9_]*%")
+# A Windows batch variable: ``%RANDOM%``, ``%DB_PASSWORD%``. In a run of
+# percent escapes such as ``%C3%B1`` (``ñ`` in a URL), ``%C3%`` has the same
+# shape, so a two-digit hex name next to another escape is not a variable.
+_BATCH_VARIABLE = re.compile(
+    r"(?<!%[0-9A-Fa-f]{2})%(?![0-9A-Fa-f]{2}%[0-9A-Fa-f]{2})[A-Za-z_][A-Za-z0-9_]*%"
+)
 _SEQUENCE_LENGTH = 6
 _MIN_LENGTH_FOR_ENTROPY = 12
 _MIN_SECRET_ENTROPY = 2.5

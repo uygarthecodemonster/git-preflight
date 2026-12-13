@@ -80,6 +80,8 @@ class TestIsPlaceholder:
             "$API_KEY",
             "%DB_PASSWORD%",
             "%RANDOM%@%RANDOM%",
+            "%CD%\\config",
+            "%AB%",
             "{{ secrets.token }}",
             "{api_key}",
             "%(password)s",
@@ -112,6 +114,9 @@ class TestIsPlaceholder:
             tokens.pseudo_random(12),
             "hunter2!",
             "Tr0ub4dor&3",
+            "Zx81kq%C3%B1mvB7",
+            "Zx81%E2%82%ACkq02",
+            "Zx81kq02%C3%A4%",
             "correct-horse-battery",
         ],
     )

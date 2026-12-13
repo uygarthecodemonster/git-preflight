@@ -293,6 +293,12 @@ class TestPasswordInUrl:
     def test_urls_without_a_password_are_ignored(self, line: str) -> None:
         assert _messages("notes.txt", line) == []
 
+    @pytest.mark.parametrize("escape", ["%C3%B1", "%E2%82%AC", "%40%21"])
+    def test_a_percent_encoded_password_is_not_a_batch_variable(self, escape: str) -> None:
+        password = tokens.pseudo_random(8) + escape + tokens.pseudo_random(6, seed="tail")
+        line = f"DATABASE_URL=postgres://app:{password}@db.internal:5432/prod"
+        assert _messages("settings.env", line) == ["Password in URL detected"]
+
     def test_provider_token_as_password_keeps_its_own_name(self) -> None:
         line = f"https://oauth2:{tokens.gitlab_token()}@gitlab.com/group/project.git"
         assert _messages("ci.sh", line) == ["GitLab token detected"]
