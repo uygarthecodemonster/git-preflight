@@ -5,12 +5,12 @@ build-backend = "hatchling.build"
 [project]
 name = "git-preflight"
 dynamic = ["version"]
-description = "Diff-aware pre-commit and pre-PR checks with a low false-positive rate."
+description = "A precision-first pre-commit gate: checks the lines a change adds for secrets, personal data and debug leftovers."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-keywords = ["git", "pre-commit", "secrets", "lint", "diff", "cli"]
+keywords = ["git", "pre-commit", "secrets", "secret-scanning", "security", "lint", "diff", "cli"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
@@ -43,6 +43,7 @@ bench = [
 ]
 
 [project.urls]
+Homepage = "https://github.com/uygarthecodemonster/git-preflight"
 Repository = "https://github.com/uygarthecodemonster/git-preflight"
 Issues = "https://github.com/uygarthecodemonster/git-preflight/issues"
 Changelog = "https://github.com/uygarthecodemonster/git-preflight/blob/main/CHANGELOG.md"
