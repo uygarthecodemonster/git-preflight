@@ -31,8 +31,14 @@ _QUOTED_OR_BARE = re.compile(_NAME + _ANNOTATION + _OPERATOR + f"(?:{_QUOTED_VAL
 
 # File types where an unquoted right-hand side is a literal, not an expression.
 _BARE_VALUE_EXTENSIONS = frozenset(
-    {".env", ".ini", ".cfg", ".conf", ".properties", ".yaml", ".yml", ".sh", ".bash", ".zsh"}
-)
+    {
+        ".env", ".ini", ".cfg", ".conf", ".cnf", ".properties", ".yaml", ".yml",
+        ".sh", ".bash", ".zsh", ".bat", ".cmd",
+    }
+)  # fmt: skip
+# Suffixes of the copies projects ship as a starting point for their own
+# configuration: ``config.yml.example``, ``.env.dist``, ``env.sample``.
+_TEMPLATE_SUFFIXES = frozenset({".example", ".sample", ".dist", ".template", ".tmpl"})
 _BARE_VALUE_NAMES = frozenset({"Dockerfile", ".npmrc", ".pypirc", ".netrc"})
 
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+")
@@ -90,11 +96,20 @@ class Assignment:
 
 
 def allows_bare_values(path: str) -> bool:
-    """True for config and shell files, where ``KEY=value`` needs no quotes."""
+    """True for config and shell files, where ``KEY=value`` needs no quotes.
+
+    A template is judged by the name it is a template of, so
+    ``config.yml.example`` is config and ``settings.py.example`` is code. One
+    with nothing else in its name, such as ``env.example``, is config.
+    """
     parsed = PurePosixPath(path)
     if parsed.name in _BARE_VALUE_NAMES or parsed.name.startswith(".env"):
         return True
-    return parsed.suffix.lower() in _BARE_VALUE_EXTENSIONS
+    suffix = parsed.suffix.lower()
+    if suffix in _TEMPLATE_SUFFIXES:
+        inner = PurePosixPath(parsed.stem)
+        return not inner.suffix or allows_bare_values(str(parsed.with_name(inner.name)))
+    return suffix in _BARE_VALUE_EXTENSIONS
 
 
 def find_assignments(content: str, *, bare_values: bool, quotes: str = "") -> list[Assignment]:

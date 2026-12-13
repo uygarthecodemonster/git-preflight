@@ -63,6 +63,10 @@ def test_finding_shape_and_redaction() -> None:
         ("app.properties", "spring.datasource.password={}", "spring.datasource.password"),
         ("Dockerfile", "ENV NPM_TOKEN={}", "NPM_TOKEN"),
         ("setup.cfg", "passphrase = {}  ; rotate yearly", "passphrase"),
+        ("env.example", "SMTP_PASSWORD={}", "SMTP_PASSWORD"),
+        ("config/app.ini.dist", "db_password = {}", "db_password"),
+        ("my.cnf", "password={}", "password"),
+        ("deploy.bat", "SET API_TOKEN={}", "API_TOKEN"),
         ("README.md", 'credentials = "{}"', "credentials"),
         ("deploy.py", "cmd = \"mysql --password='{}'\"", "password"),
     ],
@@ -226,12 +230,25 @@ def test_non_secret_names(name: str) -> None:
     assert not is_secret_name(name)
 
 
-@pytest.mark.parametrize("path", [".env", ".env.local", "conf/app.yaml", "run.sh", "Dockerfile"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".env", ".env.local", "conf/app.yaml", "run.sh", "Dockerfile", "my.cnf", "backup.bat",
+        "setup.CMD", "config.yml.example", "env.example", "app.ini.dist", "deploy/env.sample",
+        "settings.conf.template",
+    ],
+)  # fmt: skip
 def test_files_with_bare_values(path: str) -> None:
     assert allows_bare_values(path)
 
 
-@pytest.mark.parametrize("path", ["app.py", "main.go", "config.json", "config.toml", "README.md"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "app.py", "main.go", "config.json", "config.toml", "README.md", "settings.py.example",
+        "config.json.dist", "docs.md.template",
+    ],
+)  # fmt: skip
 def test_files_without_bare_values(path: str) -> None:
     assert not allows_bare_values(path)
 

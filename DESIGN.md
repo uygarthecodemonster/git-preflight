@@ -119,7 +119,7 @@ Its limit is that it only knows the formats in its table.
 
 ### PF002: credential assignments (error)
 
-Most secrets have no recognisable format: a database password, an internal API key. What gives them away is the name they are assigned to. The rule finds `name = "value"` shapes (also `:`, `=>`, `:=`, and unquoted values in `.env`, YAML, INI and similar files) and reports the pair when the name says "credential" and the value looks like one.
+Most secrets have no recognisable format: a database password, an internal API key. What gives them away is the name they are assigned to. The rule finds `name = "value"` shapes (also `:`, `=>`, `:=`, and unquoted values in `.env`, YAML, INI, shell and similar files, and in templates of them such as `config.yml.example`) and reports the pair when the name says "credential" and the value looks like one.
 
 Both halves are needed to stay quiet:
 
