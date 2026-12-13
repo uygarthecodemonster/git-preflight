@@ -100,6 +100,7 @@ Exit codes are stable and meant for scripts:
 | PF008 | binary-artifact | warning | A new binary file that is not a recognised asset type. |
 | PF009 | merge-conflict-marker | error | Leftover `<<<<<<<`, `=======`, `>>>>>>>` markers. |
 | PF010 | missing-test | warning | A new source file without a matching test change. |
+| PF011 | personal-data | warning | An email address, a phone number in international format (`+31 …`) or an IBAN. Documentation values such as `user@example.com` are skipped. |
 
 Errors block. Warnings are shown and block only with `--strict`.
 

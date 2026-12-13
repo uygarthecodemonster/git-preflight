@@ -22,6 +22,7 @@ First version.
   - PF007 large files, PF008 unexpected binary files.
   - PF009 merge conflict markers.
   - PF010 new source files without a matching test change.
+  - PF011 personal data: email addresses, international phone numbers and IBANs.
 - False-positive handling for lockfiles, integrity hashes, placeholders, template references and test fixtures.
 - Inline suppression with `# preflight: ignore[PF001]`.
 - Configuration through `.preflight.toml` or `[tool.preflight]` in `pyproject.toml`: ignore globs, disabled rules, severity overrides and the file size limit. Invalid configuration is an error.
