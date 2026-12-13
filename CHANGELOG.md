@@ -24,6 +24,7 @@ First version.
   - PF010 new source files without a matching test change.
   - PF011 personal data: email addresses, international phone numbers and IBANs.
 - False-positive handling for lockfiles, integrity hashes, placeholders, template references and test fixtures.
+- Redacted snippets: every finding masks each secret and piece of personal data on its line, whichever rule found it.
 - Inline suppression with `# preflight: ignore[PF001]`.
 - Configuration through `.preflight.toml` or `[tool.preflight]` in `pyproject.toml`: ignore globs, disabled rules, severity overrides and the file size limit. Invalid configuration is an error.
 - Output as a terminal report grouped by file, JSON, or SARIF 2.1.0 for GitHub Code Scanning; `--output` writes a file.
