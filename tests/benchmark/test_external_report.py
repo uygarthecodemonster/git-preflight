@@ -225,6 +225,60 @@ class TestCommandLine:
         assert "benchmark: error:" in capsys.readouterr().out
         assert not results.exists()
 
+    @pytest.fixture
+    def two_splits(self, tmp_path: Path) -> Path:
+        line = f'KEY = "{tokens.github_token()}"\n'
+        return write_dataset(
+            tmp_path / "Split",
+            {
+                "aaaa0001": [row("data/aaaa0001/src/a.py", 1, 1, "T", "Token")],
+                "dddd0004": [row("data/dddd0004/src/d.py", 1, 1, "T", "Token")],
+            },
+            {"data/aaaa0001/src/a.py": line, "data/dddd0004/src/d.py": line},
+        )
+
+    def test_split_runs_are_saved_and_merged(
+        self,
+        two_splits: Path,
+        results: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        tuning, held_out = tmp_path / "tuning.json", tmp_path / "held-out.json"
+        base = ["--creddata", str(two_splits)]
+        assert cli.main([*base, "--split", "tuning", "--findings", str(tuning), "--write"]) == 0
+        output = " ".join(capsys.readouterr().out.split())
+        assert "1 labelled credentials, tuning split only" in output
+        assert "Only the tuning split was run." in results.read_text(encoding="utf-8")
+        assert cli.main([*base, "--split", "held-out", "--findings", str(held_out)]) == 0
+        capsys.readouterr()
+
+        def no_run(*args: object, **options: object) -> None:
+            raise AssertionError("the tools must not run again")
+
+        monkeypatch.setattr(cli, "run_external", no_run)
+        both = [*base, "--findings", str(tuning), "--findings", str(held_out), "--write"]
+        assert cli.main(both) == 0
+        assert "CredData: 2 labelled credentials" in " ".join(capsys.readouterr().out.split())
+        assert "split was run" not in results.read_text(encoding="utf-8")
+
+    def test_saved_findings_of_another_split_are_refused(
+        self, two_splits: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        saved = tmp_path / "tuning.json"
+        base = ["--creddata", str(two_splits), "--findings", str(saved)]
+        assert cli.main([*base, "--split", "tuning"]) == 0
+        assert cli.main([*base, "--split", "held-out"]) == 2
+        assert "not a run of the held-out split" in capsys.readouterr().out
+
+    def test_merging_needs_every_file(
+        self, two_splits: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        files = ["--findings", str(tmp_path / "a.json"), "--findings", str(tmp_path / "b.json")]
+        assert cli.main(["--creddata", str(two_splits), *files]) == 2
+        assert "every --findings file must exist" in capsys.readouterr().out
+
     def test_failed_and_skipped_tools_are_named(
         self, monkeypatch: pytest.MonkeyPatch, dataset: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

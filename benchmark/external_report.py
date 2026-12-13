@@ -79,6 +79,11 @@ def _setup_section(run: ExternalRun) -> str:
         f"- Held-out split: {_count(len(held_out))} files from "
         f"{_count(len({file.repo for file in held_out}))} of "
         f"{_count(len({file.repo for file in dataset.files}))} repositories.",
+        *(
+            [f"- Only the {run.split} split was run. Every figure here is for its files alone."]
+            if run.split
+            else []
+        ),
         "",
         table(["Tool", "Version", "Command", "Status"], rows),
     ]

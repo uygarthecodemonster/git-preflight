@@ -194,3 +194,28 @@ def test_span_overlap() -> None:
 )
 def test_files_from_test_directories(path: str, expected: bool) -> None:
     assert LabelledFile(path=path, repo=path.split("/")[1], size=1).in_tests is expected
+
+
+class TestOnly:
+    def test_keeps_the_files_of_one_split(self, tmp_path: Path) -> None:
+        root = write_dataset(
+            tmp_path / "CredData",
+            {
+                "aaaa0001": [row("data/aaaa0001/src/a.py", 1, 1, "T", "Key")],
+                "dddd0004": [row("data/dddd0004/src/d.py", 1, 1, "T", "Key")],
+            },
+            {"data/aaaa0001/src/a.py": "x\n", "data/dddd0004/src/d.py": "x\n"},
+        )
+        dataset = load_creddata(root)
+        assert [file.repo for file in dataset.only(TUNING).files] == ["aaaa0001"]
+        assert [file.repo for file in dataset.only(HELD_OUT).files] == ["dddd0004"]
+        assert dataset.only(HELD_OUT).fingerprint == dataset.fingerprint
+
+    def test_an_unknown_split_is_an_error(self, tmp_path: Path) -> None:
+        root = write_dataset(
+            tmp_path / "CredData",
+            {"aaaa0001": [row("data/aaaa0001/src/a.py", 1, 1, "T", "Key")]},
+            {"data/aaaa0001/src/a.py": "x\n"},
+        )
+        with pytest.raises(CredDataError, match="unknown split 'test'"):
+            load_creddata(root).only("test")

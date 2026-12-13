@@ -17,7 +17,7 @@ from __future__ import annotations
 import csv
 import hashlib
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 TRUE_LABEL = "T"
@@ -27,6 +27,7 @@ _LABELS = frozenset({TRUE_LABEL, "F", "X"})
 _COLUMNS = ("FilePath", "LineStart", "LineEnd", "GroundTruth", "Category")
 HELD_OUT = "held-out"
 TUNING = "tuning"
+SPLITS = (TUNING, HELD_OUT)
 
 
 class CredDataError(RuntimeError):
@@ -92,6 +93,12 @@ class CredData:
     @property
     def secret_spans(self) -> int:
         return sum(len(file.secrets) for file in self.files)
+
+    def only(self, split: str) -> CredData:
+        """The same dataset with the files of one split only."""
+        if split not in SPLITS:
+            raise CredDataError(f"unknown split {split!r}, expected one of {', '.join(SPLITS)}")
+        return replace(self, files=tuple(file for file in self.files if file.split == split))
 
 
 def split_of(repo: str) -> str:

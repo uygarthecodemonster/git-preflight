@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from benchmark.creddata import CredData, CredDataError, LabelledFile
+from benchmark.creddata import SPLITS, CredData, CredDataError, LabelledFile
 from benchmark.tools import (
     PREFLIGHT_ALL,
     PREFLIGHT_BLOCKING,
@@ -73,11 +73,16 @@ class ToolRun:
 
 @dataclass(frozen=True)
 class ExternalRun:
-    """The dataset, and what each tool reported on it."""
+    """The dataset, and what each tool reported on it.
+
+    ``split`` names the one split that was run, and ``dataset`` then holds
+    only its files. None means the whole dataset.
+    """
 
     dataset: CredData
     tools: tuple[ToolRun, ...]
     batches: int
+    split: str | None = None
 
     @property
     def ran(self) -> tuple[ToolRun, ...]:
@@ -161,8 +166,14 @@ def run_external(
     limit: int = BATCH_BYTES,
     scanner: Scan = scan,
     progress: Progress | None = None,
+    split: str | None = None,
 ) -> ExternalRun:
-    """Stage the dataset batch by batch and collect what each tool reports."""
+    """Stage the dataset batch by batch and collect what each tool reports.
+
+    With ``split``, only the files of that split are staged and scored.
+    """
+    if split is not None:
+        dataset = dataset.only(split)
     batches = make_batches(dataset.files, limit)
     collected: dict[str, list[ToolResult]] = {name: [] for name in TOOL_NAMES}
 
@@ -176,7 +187,42 @@ def run_external(
             if progress is not None:
                 progress(number, len(batches))
     tools = tuple(_combine(name, results) for name, results in collected.items())
-    return ExternalRun(dataset, tools, len(batches))
+    return ExternalRun(dataset, tools, len(batches), split)
+
+
+def merge_runs(dataset: CredData, runs: Sequence[ExternalRun]) -> ExternalRun:
+    """Combine one run of each split into a run on the whole dataset.
+
+    Each split is run on its own so that the held-out split can be run once,
+    after detection was developed on the tuning split.
+    """
+    splits = sorted(run.split or "the whole dataset" for run in runs)
+    if splits != sorted(SPLITS):
+        raise CredDataError(
+            f"saved findings cover {', '.join(splits)}; merging needs one run of each split"
+        )
+    names = list(dict.fromkeys(tool.name for run in runs for tool in run.tools))
+    tools = []
+    for name in names:
+        parts = [tool for run in runs for tool in run.tools if tool.name == name]
+        tools.append(_merge_tool(name, parts, missing=len(runs) - len(parts)))
+    return ExternalRun(dataset, tuple(tools), sum(run.batches for run in runs))
+
+
+def _merge_tool(name: str, parts: Sequence[ToolRun], missing: int) -> ToolRun:
+    ran = [part for part in parts if part.ran]
+    if missing or len(ran) < len(parts):
+        reasons = [part.skipped for part in parts if part.skipped] or ["not run on every split"]
+        return ToolRun(name, skipped=reasons[0])
+    failures = [part.failure for part in ran if part.failure]
+    return ToolRun(
+        name=name,
+        version=ran[0].version,
+        command=ran[0].command,
+        locations=frozenset().union(*(part.locations for part in ran)),
+        failed_batches=sum(part.failed_batches for part in ran),
+        failure=failures[0] if failures else None,
+    )
 
 
 def save_findings(run: ExternalRun, path: Path) -> None:
@@ -188,6 +234,7 @@ def save_findings(run: ExternalRun, path: Path) -> None:
     """
     document = {
         "fingerprint": run.dataset.fingerprint,
+        "split": run.split,
         "batches": run.batches,
         "tools": [
             {
@@ -209,7 +256,10 @@ def save_findings(run: ExternalRun, path: Path) -> None:
 
 
 def load_findings(dataset: CredData, path: Path) -> ExternalRun:
-    """Read positions saved by :func:`save_findings` for this very dataset."""
+    """Read positions saved by :func:`save_findings` for this very dataset.
+
+    Findings of one split come back with the dataset narrowed to that split.
+    """
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
         if document["fingerprint"] != dataset.fingerprint:
@@ -229,6 +279,8 @@ def load_findings(dataset: CredData, path: Path) -> ExternalRun:
             )
             for tool in document["tools"]
         )
-        return ExternalRun(dataset, tools, document["batches"])
+        split = document.get("split")
+        scored = dataset if split is None else dataset.only(split)
+        return ExternalRun(scored, tools, document["batches"], split)
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise CredDataError(f"cannot read saved findings from {path}: {error}") from error

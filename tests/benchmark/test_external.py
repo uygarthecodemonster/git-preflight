@@ -6,7 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from benchmark.creddata import CredData, CredDataError, LabelledFile, load_creddata
+from benchmark.creddata import (
+    HELD_OUT,
+    TUNING,
+    CredData,
+    CredDataError,
+    LabelledFile,
+    load_creddata,
+)
 from benchmark.external import (
     BATCH_TIMEOUT_SECONDS,
     TOOL_NAMES,
@@ -14,6 +21,7 @@ from benchmark.external import (
     ToolRun,
     load_findings,
     make_batches,
+    merge_runs,
     run_external,
     save_findings,
     scan,
@@ -297,3 +305,85 @@ class TestSavedFindings:
     def test_a_missing_file_is_an_error(self, dataset: CredData, tmp_path: Path) -> None:
         with pytest.raises(CredDataError, match="cannot read saved findings"):
             load_findings(dataset, tmp_path / "absent.json")
+
+
+@pytest.fixture
+def two_splits(tmp_path: Path) -> CredData:
+    root = write_dataset(
+        tmp_path / "CredData",
+        {
+            "aaaa0001": [row("data/aaaa0001/src/a.py", 1, 1, "T", "Key")],
+            "dddd0004": [row("data/dddd0004/src/d.py", 1, 1, "T", "Key")],
+        },
+        {"data/aaaa0001/src/a.py": "x = 1\n", "data/dddd0004/src/d.py": "x = 1\n"},
+    )
+    return load_creddata(root)
+
+
+def _everything(repo: Path) -> list[ToolResult]:
+    files = [
+        path.relative_to(repo).as_posix() for path in repo.rglob("*.py") if ".git" not in path.parts
+    ]
+    found = tuple(Location.at(path, 1) for path in files)
+    return [ToolResult("fake", version="1", command="fake", flagged_paths=(), locations=found)]
+
+
+class TestSplits:
+    def test_a_split_run_stages_and_scores_that_split_only(self, two_splits: CredData) -> None:
+        run = run_external(two_splits, scanner=_everything, split=HELD_OUT)
+        assert run.split == HELD_OUT
+        assert [file.repo for file in run.dataset.files] == ["dddd0004"]
+        (tool,) = (tool for tool in run.tools if tool.name == "fake")
+        assert tool.locations == {Location("data/dddd0004/src/d.py", 1, 1)}
+
+    def test_the_split_survives_saving(self, two_splits: CredData, tmp_path: Path) -> None:
+        run = run_external(two_splits, scanner=_everything, split=TUNING)
+        target = tmp_path / "tuning.json"
+        save_findings(run, target)
+        loaded = load_findings(two_splits, target)
+        assert loaded == run
+        assert [file.repo for file in loaded.dataset.files] == ["aaaa0001"]
+
+    def test_findings_saved_without_a_split_cover_the_whole_dataset(
+        self, two_splits: CredData, tmp_path: Path
+    ) -> None:
+        target = tmp_path / "all.json"
+        save_findings(ExternalRun(two_splits, (), batches=1), target)
+        document = target.read_text(encoding="utf-8").replace('"split": null,', "")
+        target.write_text(document, encoding="utf-8")
+        assert load_findings(two_splits, target).dataset == two_splits
+
+    def test_one_run_of_each_split_merge_into_the_whole_dataset(self, two_splits: CredData) -> None:
+        runs = [run_external(two_splits, scanner=_everything, split=s) for s in (HELD_OUT, TUNING)]
+        merged = merge_runs(two_splits, runs)
+        whole = run_external(two_splits, scanner=_everything)
+        assert merged.split is None
+        assert merged.dataset == two_splits
+        assert merged.batches == 2
+        assert merged.tools == whole.tools
+
+    def test_a_tool_missing_from_one_split_did_not_run(self, two_splits: CredData) -> None:
+        held_out = run_external(two_splits, scanner=_everything, split=HELD_OUT)
+        tuning = run_external(two_splits, scanner=lambda repo: [], split=TUNING)
+        merged = merge_runs(two_splits, [held_out, tuning])
+        (tool,) = (tool for tool in merged.tools if tool.name == "fake")
+        assert tool == ToolRun("fake", skipped="not run on every split")
+
+    def test_failures_add_up(self, two_splits: CredData) -> None:
+        failing = ToolRun("fake", version="1", command="fake", failed_batches=1, failure="x")
+        runs = [
+            ExternalRun(two_splits.only(split), (failing,), batches=3, split=split)
+            for split in (TUNING, HELD_OUT)
+        ]
+        (tool,) = merge_runs(two_splits, runs).tools
+        assert (tool.failed_batches, tool.failure) == (2, "x")
+
+    @pytest.mark.parametrize(
+        "splits", [(TUNING,), (TUNING, TUNING), (None, HELD_OUT), (TUNING, HELD_OUT, None)]
+    )
+    def test_merging_needs_one_run_of_each_split(
+        self, two_splits: CredData, splits: tuple[str | None, ...]
+    ) -> None:
+        runs = [ExternalRun(two_splits, (), batches=1, split=split) for split in splits]
+        with pytest.raises(CredDataError, match="merging needs one run of each split"):
+            merge_runs(two_splits, runs)

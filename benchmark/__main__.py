@@ -10,9 +10,15 @@ from pathlib import Path
 from rich.console import Console
 from rich.table import Table
 
-from benchmark.creddata import CredDataError, load_creddata
+from benchmark.creddata import SPLITS, CredData, CredDataError, load_creddata
 from benchmark.dataset import DatasetError, load_cases
-from benchmark.external import ExternalRun, load_findings, run_external, save_findings
+from benchmark.external import (
+    ExternalRun,
+    load_findings,
+    merge_runs,
+    run_external,
+    save_findings,
+)
 from benchmark.external_report import render_external
 from benchmark.linescore import score_lines
 from benchmark.report import percent, render_markdown
@@ -46,7 +52,8 @@ def _print_summary(benchmark: Benchmark, console: Console) -> None:
 
 
 def _print_external(run: ExternalRun, console: Console) -> None:
-    table = Table(title=f"CredData: {run.dataset.secret_spans:,} labelled credentials")
+    scope = f", {run.split} split only" if run.split else ""
+    table = Table(title=f"CredData: {run.dataset.secret_spans:,} labelled credentials{scope}")
     for column in ("Tool", "Precision", "Recall", "F1", "Found", "Missed", "Reports"):
         table.add_column(column, justify="left" if column == "Tool" else "right")
     for tool in run.ran:
@@ -72,25 +79,45 @@ def _print_external(run: ExternalRun, console: Console) -> None:
             )
 
 
+def _saved_run(
+    dataset: CredData, findings: Sequence[Path], split: str | None, console: Console
+) -> ExternalRun:
+    runs = []
+    for path in findings:
+        runs.append(load_findings(dataset, path))
+        console.print(f"Read saved findings from {path}", markup=False)
+    run = runs[0] if len(runs) == 1 else merge_runs(dataset, runs)
+    if split is not None and run.split != split:
+        raise CredDataError(f"the saved findings are not a run of the {split} split")
+    return run
+
+
 def _run_creddata(
-    directory: Path, jobs: int, write: bool, findings: Path | None, console: Console
+    directory: Path,
+    jobs: int,
+    write: bool,
+    findings: Sequence[Path],
+    split: str | None,
+    console: Console,
 ) -> int:
     try:
         dataset = load_creddata(directory)
-        if findings is not None and findings.is_file():
-            run = load_findings(dataset, findings)
-            console.print(f"Read saved findings from {findings}", markup=False)
+        if findings and all(path.is_file() for path in findings):
+            run = _saved_run(dataset, findings, split, console)
+        elif len(findings) > 1:
+            raise CredDataError("to merge saved findings, every --findings file must exist")
         else:
             run = run_external(
                 dataset,
                 jobs=jobs,
+                split=split,
                 progress=lambda done, total: console.print(
                     f"batch {done} of {total}", markup=False
                 ),
             )
-            if findings is not None:
-                save_findings(run, findings)
-                console.print(f"Saved findings to {findings}", markup=False)
+            if findings:
+                save_findings(run, findings[0])
+                console.print(f"Saved findings to {findings[0]}", markup=False)
     except (CredDataError, WorkspaceError) as error:
         console.print(f"benchmark: error: {error}", markup=False)
         return 2
@@ -124,14 +151,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--findings",
         metavar="FILE",
         type=Path,
+        action="append",
+        default=[],
         help="CredData only: reuse the finding positions saved in FILE if it exists, "
-        "otherwise run the tools and save them there. Keep it outside this repository.",
+        "otherwise run the tools and save them there. Keep it outside this repository. "
+        "Give it once for each split to combine two split runs into one.",
+    )
+    parser.add_argument(
+        "--split",
+        choices=SPLITS,
+        help="CredData only: stage and score the files of this split only",
     )
     arguments = parser.parse_args(argv)
     console = Console()
     if arguments.creddata is not None:
         return _run_creddata(
-            arguments.creddata, arguments.jobs, arguments.write, arguments.findings, console
+            arguments.creddata,
+            arguments.jobs,
+            arguments.write,
+            arguments.findings,
+            arguments.split,
+            console,
         )
     try:
         benchmark = run_benchmark(load_cases())
