@@ -14,6 +14,7 @@ from benchmark.external import ExternalRun, ToolRun
 from benchmark.linescore import LineScore, recall_by_category, score_lines
 from benchmark.report import percent, table
 from benchmark.scoring import score
+from benchmark.tools import PREFLIGHT_ALL, PREFLIGHT_BLOCKING, PREFLIGHT_WITH_TESTS
 
 # Categories with fewer labelled credentials than this are left out of the
 # breakdown: a rate over a handful of lines says little.
@@ -88,6 +89,81 @@ def _setup_section(run: ExternalRun) -> str:
         table(["Tool", "Version", "Command", "Status"], rows),
     ]
     return "\n".join(lines)
+
+
+_COMPARED = (PREFLIGHT_BLOCKING, PREFLIGHT_ALL, PREFLIGHT_WITH_TESTS)
+_NOT_APPLICABLE = "-"
+
+
+def _split_score(run: ExternalRun, name: str, split: str) -> LineScore | None:
+    tool = next((tool for tool in run.ran if tool.name == name), None)
+    if tool is None:
+        return None
+    files = [file for file in run.dataset.files if file.split == split]
+    return score_lines(files, tool.locations)
+
+
+def _measure(result: LineScore | None, measure: str) -> str:
+    if result is None:
+        return "not measured"
+    value: float | None = getattr(result, measure)
+    return percent(value)
+
+
+def comparison_table(after: ExternalRun, before: ExternalRun) -> str:
+    """Line precision and recall per split, before and after tuning."""
+    rows = []
+    for name in _COMPARED:
+        scores = {
+            (when, split): _split_score(run, name, split)
+            for when, run in (("before", before), ("after", after))
+            for split in (TUNING, HELD_OUT)
+        }
+        if scores["after", TUNING] is None:
+            continue
+        for measure in ("precision", "recall"):
+            for split in (TUNING, HELD_OUT):
+                after_value = _measure(scores["after", split], measure)
+                rows.append(
+                    [
+                        name,
+                        f"{measure.capitalize()} on the {split} split",
+                        _measure(scores["before", split], measure),
+                        after_value if split == TUNING else _NOT_APPLICABLE,
+                        f"**{after_value}**" if split == HELD_OUT else _NOT_APPLICABLE,
+                    ]
+                )
+    header = [
+        "Tool",
+        "Measure, by line",
+        "Before tuning",
+        "After, training split (seen during tuning)",
+        "After, held-out split",
+    ]
+    return table(header, rows)
+
+
+def _comparison_section(after: ExternalRun, before: ExternalRun) -> str:
+    text = (
+        "## Before and after tuning\n\n"
+        "After the first run, the rules for named secrets were changed using the "
+        "training (tuning) split only: its missed lines and false reports were inspected, "
+        "the held-out split's were not. [DESIGN.md](../DESIGN.md#tuning-on-creddata) lists "
+        'the changes. "Before tuning" scores the positions saved from that first run on '
+        "the same files.\n\n"
+        "The training split was seen during tuning, so its after figures show what the "
+        "changes did on the lines they were developed against and overstate what they do "
+        "elsewhere. The held-out split was run once, after the last change, and nothing was "
+        "changed after that run. **The held-out figures are the ones to quote.** The "
+        "`--include-tests` flag did not exist before tuning.\n\n" + comparison_table(after, before)
+    )
+    reference = _split_score(after, "gitleaks", HELD_OUT)
+    if reference is not None:
+        text += (
+            f"\n\nFor comparison, gitleaks on the held-out split: precision "
+            f"{percent(reference.precision)}, recall {percent(reference.recall)}."
+        )
+    return text
 
 
 def file_table(run: ExternalRun) -> str:
@@ -197,9 +273,15 @@ def category_table(run: ExternalRun) -> str:
     return table(header, _category_rows(run.dataset.files, run.ran))
 
 
-def render_external(run: ExternalRun) -> str:
-    """The full results document, ending with a newline."""
+def render_external(run: ExternalRun, before: ExternalRun | None = None) -> str:
+    """The full results document, ending with a newline.
+
+    With ``before``, the positions saved before tuning, a comparison of the
+    two comes first. It needs runs on the whole dataset.
+    """
     sections = [_HEADER.rstrip("\n"), _setup_section(run)]
+    if before is not None and run.ran:
+        sections.append(_comparison_section(run, before))
     if run.ran:
         sections += [
             "## By file\n\n"

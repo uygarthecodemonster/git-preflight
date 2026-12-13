@@ -12,6 +12,7 @@ from benchmark.external import ExternalRun, ToolRun
 from benchmark.external_report import (
     CATEGORY_MINIMUM,
     category_table,
+    comparison_table,
     file_table,
     largest_repository,
     line_table,
@@ -20,7 +21,7 @@ from benchmark.external_report import (
     render_external,
     split_table,
 )
-from benchmark.tools import Location
+from benchmark.tools import PREFLIGHT_ALL, PREFLIGHT_BLOCKING, PREFLIGHT_WITH_TESTS, Location
 from tests import tokens
 from tests.benchmark.test_creddata import row, write_dataset
 
@@ -129,6 +130,71 @@ def test_small_categories_are_left_out() -> None:
     assert category_table(run).splitlines()[2:] == [
         f"| Password | {CATEGORY_MINIMUM + 1} | 24.8% |"
     ]
+
+
+class TestComparison:
+    TRAIN = LabelledFile("data/aaaa0001/src/t.py", "aaaa0001", 10, secrets=(Span(1, 1),))
+    HELD = LabelledFile("data/dddd0004/src/h.py", "dddd0004", 10, secrets=(Span(1, 1),))
+    FILES = CredData(Path("unused"), (TRAIN, HELD), 0, None, "feedfacecafe")
+
+    @classmethod
+    def tool(cls, name: str, *lines: tuple[str, int]) -> ToolRun:
+        found = frozenset(Location.at(path, line) for path, line in lines)
+        return ToolRun(name, version="1", command="x", locations=found)
+
+    def runs(self) -> tuple[ExternalRun, ExternalRun]:
+        before = ExternalRun(
+            self.FILES,
+            (
+                self.tool(PREFLIGHT_BLOCKING, (self.TRAIN.path, 1), (self.TRAIN.path, 5)),
+                self.tool(PREFLIGHT_ALL, (self.TRAIN.path, 1)),
+                self.tool("gitleaks", (self.HELD.path, 1)),
+            ),
+            batches=2,
+        )
+        after = ExternalRun(
+            self.FILES,
+            (
+                self.tool(PREFLIGHT_BLOCKING, (self.TRAIN.path, 1), (self.HELD.path, 1)),
+                self.tool(PREFLIGHT_ALL, (self.TRAIN.path, 1), (self.HELD.path, 1)),
+                self.tool(PREFLIGHT_WITH_TESTS, (self.HELD.path, 9)),
+                self.tool("gitleaks", (self.HELD.path, 1), (self.HELD.path, 4)),
+            ),
+            batches=2,
+        )
+        return after, before
+
+    def test_each_split_is_compared_with_its_own_before(self) -> None:
+        after, before = self.runs()
+        lines = comparison_table(after, before).splitlines()
+        assert lines[0] == (
+            "| Tool | Measure, by line | Before tuning | After, training split (seen during "
+            "tuning) | After, held-out split |"
+        )
+        blocking = [line for line in lines if line.startswith(f"| {PREFLIGHT_BLOCKING} |")]
+        assert blocking == [
+            f"| {PREFLIGHT_BLOCKING} | Precision on the tuning split | 50.0% | 100.0% | - |",
+            f"| {PREFLIGHT_BLOCKING} | Precision on the held-out split | n/a | - | **100.0%** |",
+            f"| {PREFLIGHT_BLOCKING} | Recall on the tuning split | 100.0% | 100.0% | - |",
+            f"| {PREFLIGHT_BLOCKING} | Recall on the held-out split | 0.0% | - | **100.0%** |",
+        ]
+
+    def test_a_tool_that_did_not_exist_before_is_not_measured(self) -> None:
+        after, before = self.runs()
+        rows = [
+            line for line in comparison_table(after, before).splitlines() if "--include" in line
+        ]
+        assert len(rows) == 4
+        assert all("| not measured |" in row for row in rows)
+        assert "gitleaks" not in comparison_table(after, before)
+
+    def test_the_section_comes_first_and_quotes_the_held_out_split(self) -> None:
+        after, before = self.runs()
+        text = render_external(after, before)
+        assert text.index("## Before and after tuning") < text.index("## By file")
+        assert "**The held-out figures are the ones to quote.**" in text
+        assert "For comparison, gitleaks on the held-out split: precision 50.0%" in text
+        assert "## Before and after tuning" not in render_external(after)
 
 
 class TestDocument:
@@ -278,6 +344,24 @@ class TestCommandLine:
         files = ["--findings", str(tmp_path / "a.json"), "--findings", str(tmp_path / "b.json")]
         assert cli.main(["--creddata", str(two_splits), *files]) == 2
         assert "every --findings file must exist" in capsys.readouterr().out
+
+    def test_before_findings_add_the_comparison(
+        self, dataset: Path, results: Path, tmp_path: Path
+    ) -> None:
+        saved = tmp_path / "findings.json"
+        assert cli.main(["--creddata", str(dataset), "--findings", str(saved)]) == 0
+        base = ["--creddata", str(dataset), "--findings", str(saved)]
+        assert cli.main([*base, "--before", str(saved), "--write"]) == 0
+        assert "## Before and after tuning" in results.read_text(encoding="utf-8")
+
+    def test_before_needs_the_whole_dataset(
+        self, two_splits: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        saved = tmp_path / "tuning.json"
+        base = ["--creddata", str(two_splits), "--findings", str(saved), "--split", "tuning"]
+        assert cli.main(base) == 0
+        assert cli.main([*base, "--before", str(saved)]) == 2
+        assert "--before compares runs on the whole dataset" in capsys.readouterr().out
 
     def test_failed_and_skipped_tools_are_named(
         self, monkeypatch: pytest.MonkeyPatch, dataset: Path, capsys: pytest.CaptureFixture[str]

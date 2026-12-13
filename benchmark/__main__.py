@@ -98,10 +98,16 @@ def _run_creddata(
     write: bool,
     findings: Sequence[Path],
     split: str | None,
+    before_path: Path | None,
     console: Console,
 ) -> int:
     try:
         dataset = load_creddata(directory)
+        before = None
+        if before_path is not None:
+            before = load_findings(dataset, before_path)
+            if before.split is not None or split is not None:
+                raise CredDataError("--before compares runs on the whole dataset, not on a split")
         if findings and all(path.is_file() for path in findings):
             run = _saved_run(dataset, findings, split, console)
         elif len(findings) > 1:
@@ -123,7 +129,9 @@ def _run_creddata(
         return 2
     _print_external(run, console)
     if write:
-        CREDDATA_RESULTS_PATH.write_text(render_external(run), encoding="utf-8", newline="\n")
+        CREDDATA_RESULTS_PATH.write_text(
+            render_external(run, before), encoding="utf-8", newline="\n"
+        )
         console.print(f"Wrote {CREDDATA_RESULTS_PATH}", markup=False)
     return 0
 
@@ -162,6 +170,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=SPLITS,
         help="CredData only: stage and score the files of this split only",
     )
+    parser.add_argument(
+        "--before",
+        metavar="FILE",
+        type=Path,
+        help="CredData only: finding positions saved before the rules were tuned, to "
+        "compare with in the results file",
+    )
     arguments = parser.parse_args(argv)
     console = Console()
     if arguments.creddata is not None:
@@ -171,6 +186,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             arguments.write,
             arguments.findings,
             arguments.split,
+            arguments.before,
             console,
         )
     try:
