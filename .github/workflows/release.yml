@@ -55,6 +55,7 @@ jobs:
       # Passed through the environment, never pasted into a script: a tag
       # name may contain characters that a shell would run.
       TAG: ${{ github.event.release.tag_name }}
+      PRERELEASE: ${{ github.event.release.prerelease }}
     steps:
       - uses: actions/checkout@v4
 
@@ -63,7 +64,7 @@ jobs:
           python-version: "3.12"
 
       - name: Check that the tag, the version and the changelog agree
-        run: bash .github/scripts/check-release.sh "$TAG"
+        run: bash .github/scripts/check-release.sh "$TAG" "$PRERELEASE"
 
       - name: Build the sdist and the wheel
         run: |

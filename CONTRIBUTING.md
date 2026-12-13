@@ -111,11 +111,11 @@ Two rules keep the benchmark worth reading:
 
 ## Releasing
 
-Publishing a release on GitHub runs `.github/workflows/release.yml`. It runs the checks above on every supported platform. Then it confirms that the tag is `v` plus the version in `src/preflight/__init__.py` and that `CHANGELOG.md` has a dated heading for that version. It builds the sdist and the wheel, installs each into a fresh environment, and runs it: `preflight --version`, then a staged password that must be blocked. Only then does it upload both packages to PyPI. The upload uses Trusted Publishing, so no API token is stored anywhere. PyPI trusts this repository's `release.yml` in the `pypi` environment.
+Publishing a release on GitHub runs `.github/workflows/release.yml`. It runs the checks above on Linux and Windows with Python 3.11 and 3.12, as CI does; macOS is not tested. Then it confirms that the tag is `v` plus the version in `src/preflight/__init__.py`, that `CHANGELOG.md` has a dated heading for that version, and that the release is marked as a pre-release on GitHub exactly when the version is one (`0.2.0rc1`). PyPI never accepts the same version twice, so a final version must not go out from a release marked as a pre-release. It builds the sdist and the wheel, installs each into a fresh environment, and runs it: `preflight --version`, then a staged password that must be blocked. Only then does it upload both packages to PyPI. The upload uses Trusted Publishing, so no API token is stored anywhere. PyPI trusts this repository's `release.yml` in the `pypi` environment.
 
 To release a version:
 
 1. Set `__version__` in `src/preflight/__init__.py`, and give the version a dated heading in `CHANGELOG.md`, in one commit on `main`.
 2. Create a GitHub release with a new tag `v<version>` on that commit, and publish it.
 
-The two scripts the workflow uses, in `.github/scripts/`, run locally too: `check-release.sh v0.1.0` from the repository root, and `smoke-test.sh dist/<package> 0.1.0` after `python -m build`.
+The two scripts the workflow uses, in `.github/scripts/`, run locally too: `check-release.sh v0.1.0 false` from the repository root, and `smoke-test.sh dist/<package> 0.1.0` after `python -m build`.
