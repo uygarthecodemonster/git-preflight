@@ -68,7 +68,7 @@ _METADATA_SUFFIXES = frozenset(
         "digest", "expiry", "expires", "expiration", "ttl", "timeout", "policy",
         "strength", "min", "max", "count", "enabled", "required", "hint", "placeholder",
         "input", "param", "parameter", "column", "attribute", "option", "version",
-        "algorithm", "scheme", "issuer", "audience", "scope", "location", "message",
+        "algorithm", "scheme", "issuer", "audience", "scope", "scopes", "location", "message",
         "error", "class",
     }
 )  # fmt: skip
@@ -78,7 +78,9 @@ _WEAK_VALUE_WORDS = (
     "password", "passwd", "secret", "token", "apikey", "api_key", "api-key",
     "test", "demo", "default", "undefined", "localhost",
 )  # fmt: skip
-_LOCATION_PREFIXES = ("/", "./", "../", "~/", "arn:")
+# Spring and other JVM frameworks name key files as ``classpath:`` or
+# ``file:`` resources.
+_LOCATION_PREFIXES = ("/", "./", "../", "~/", "arn:", "classpath:", "classpath*:", "file:")
 # Words joined by separators, optionally after a leading dot or colon:
 # ``bearer_token_v``, ``iam:GetAccessKeyLastUsed``, ``.data-api``. A colon
 # joins words only before a capital, as in a policy action name

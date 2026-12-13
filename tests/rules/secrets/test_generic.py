@@ -140,6 +140,13 @@ def test_flagged(path: str, template: str, key: str) -> None:
         ("settings.py", 'private_key = "/etc/ssl/private/server-2024.key"'),
         ("settings.py", 'credentials = "arn:aws:iam::123456789012:role/app"'),
         ("settings.py", 'credentials = "s3://bucket-2024/creds.json"'),
+        ("application.yml", "  private.key: classpath:app.key"),
+        ("application.properties", "rsa.private-key=classpath:certs/private.pem"),
+        ("application.properties", "jwt.private.key=file:/etc/keys/app.key"),
+        ("Config.java", 'String privateKey = "classpath*:keys/app.key";'),
+        # permissions, not credentials
+        ("config.yaml", "  token_scopes: 'read:org'"),
+        ("app.js", 'const TOKEN_SCOPES = "read:user";'),
         # a credential word inside a string, followed by another string
         ("Model.java", 'sb.append("TrustPassword: ").append("***Sensitive.Data***");'),
         ("app.py", 'log("password: ") + str("Zx81kq02mvB7")'),
