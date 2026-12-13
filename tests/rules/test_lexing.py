@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from preflight.rules.lexing import in_string, string_quotes
+from preflight.rules.lexing import in_string, string_opener, string_quotes
 
 
 @pytest.mark.parametrize(
@@ -62,3 +62,11 @@ def test_backtick_strings() -> None:
 def test_position_at_the_opening_quote_is_outside() -> None:
     text = 'x = "call()"'
     assert not in_string(text, text.index('"'), "\"'")
+
+
+def test_string_opener_names_the_quote() -> None:
+    text = """say("it's") + 'a "b" c'"""
+    assert string_opener(text, text.index("it"), "\"'") == '"'
+    assert string_opener(text, text.index(" + "), "\"'") == ""
+    assert string_opener(text, text.index("b"), "\"'") == "'"
+    assert string_opener(text, text.index("b"), "") == ""

@@ -10,6 +10,7 @@ from preflight.findings import Finding, Severity
 from preflight.models import DiffFile, DiffLine
 from preflight.paths import is_lockfile
 from preflight.rules.base import LineRule
+from preflight.rules.lexing import string_quotes
 from preflight.rules.secrets.generic import allows_bare_values, find_assignments
 from preflight.rules.secrets.tokens import find_known_tokens
 from preflight.rules.secrets.values import is_placeholder, redact_spans, shannon_entropy
@@ -95,7 +96,10 @@ class HighEntropyRule(LineRule):
         # Spans the more specific secret rules already report.
         claimed = [(token.start, token.end) for token in find_known_tokens(content)]
         claimed += [
-            (item.start, item.end) for item in find_assignments(content, bare_values=bare_values)
+            (item.start, item.end)
+            for item in find_assignments(
+                content, bare_values=bare_values, quotes=string_quotes(file.path)
+            )
         ]
         for match in matches:
             start, end = match.span("value")

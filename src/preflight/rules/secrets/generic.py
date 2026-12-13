@@ -11,6 +11,7 @@ from preflight.findings import Finding, Severity
 from preflight.models import DiffFile, DiffLine
 from preflight.paths import is_lockfile
 from preflight.rules.base import LineRule
+from preflight.rules.lexing import string_opener, string_quotes
 from preflight.rules.secrets.tokens import find_known_tokens
 from preflight.rules.secrets.values import is_placeholder, redact_spans
 
@@ -80,14 +81,24 @@ def allows_bare_values(path: str) -> bool:
     return parsed.suffix.lower() in _BARE_VALUE_EXTENSIONS
 
 
-def find_assignments(content: str, *, bare_values: bool) -> list[Assignment]:
-    """Return the hardcoded credentials assigned on one line."""
+def find_assignments(content: str, *, bare_values: bool, quotes: str = "") -> list[Assignment]:
+    """Return the hardcoded credentials assigned on one line.
+
+    ``quotes`` are the characters that open a string in this file type. With
+    them, a name that is itself text inside a string is not mistaken for an
+    assignment: in ``log("password: ") + str("abc123def")`` the quote after
+    ``password: `` closes the first string, it does not open a value.
+    """
     pattern = _QUOTED_OR_BARE if bare_values else _QUOTED_ONLY
     found = []
     for match in pattern.finditer(content):
         group = "quoted" if match.group("quoted") is not None else "bare"
-        if is_secret_name(match.group("key")) and _is_secret_value(match.group(group)):
-            found.append(Assignment(match.group("key"), *match.span(group)))
+        if not (is_secret_name(match.group("key")) and _is_secret_value(match.group(group))):
+            continue
+        quote = match.group("quote")
+        if quote and string_opener(content, match.start("quote"), quotes) == quote:
+            continue
+        found.append(Assignment(match.group("key"), *match.span(group)))
     return found
 
 
@@ -148,7 +159,11 @@ class GenericSecretRule(LineRule):
         return not is_lockfile(file.path)
 
     def check_line(self, file: DiffFile, line: DiffLine) -> Iterator[Finding]:
-        assignments = find_assignments(line.content, bare_values=allows_bare_values(file.path))
+        assignments = find_assignments(
+            line.content,
+            bare_values=allows_bare_values(file.path),
+            quotes=string_quotes(file.path),
+        )
         known = find_known_tokens(line.content)
         # A value that PF001 already names precisely is not reported twice.
         fresh = [

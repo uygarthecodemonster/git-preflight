@@ -62,6 +62,7 @@ def test_finding_shape_and_redaction() -> None:
         ("Dockerfile", "ENV NPM_TOKEN={}", "NPM_TOKEN"),
         ("setup.cfg", "passphrase = {}  ; rotate yearly", "passphrase"),
         ("README.md", 'credentials = "{}"', "credentials"),
+        ("deploy.py", "cmd = \"mysql --password='{}'\"", "password"),
     ],
 )
 def test_flagged(path: str, template: str, key: str) -> None:
@@ -128,6 +129,9 @@ def test_flagged(path: str, template: str, key: str) -> None:
         ("settings.py", 'private_key = "/etc/ssl/private/server-2024.key"'),
         ("settings.py", 'credentials = "arn:aws:iam::123456789012:role/app"'),
         ("settings.py", 'credentials = "s3://bucket-2024/creds.json"'),
+        # a credential word inside a string, followed by another string
+        ("Model.java", 'sb.append("TrustPassword: ").append("***Sensitive.Data***");'),
+        ("app.py", 'log("password: ") + str("Zx81kq02mvB7")'),
         # comparisons are not assignments
         ("settings.py", 'if password == "hunter2hunter2":'),
         ("settings.py", 'assert token != "Zx81kq02mvB7"'),

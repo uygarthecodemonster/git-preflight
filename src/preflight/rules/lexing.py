@@ -38,6 +38,11 @@ def string_quotes(path: str) -> str:
 
 def in_string(text: str, position: int, quotes: str) -> bool:
     """True if ``position`` falls inside a string literal that opens on this line."""
+    return bool(string_opener(text, position, quotes))
+
+
+def string_opener(text: str, position: int, quotes: str) -> str:
+    """The quote that opened the string ``position`` is in, or ``""`` outside strings."""
     opener = ""
     index = 0
     while index < position:
@@ -50,4 +55,4 @@ def in_string(text: str, position: int, quotes: str) -> bool:
         elif not opener and char in quotes:
             opener = char
         index += 1
-    return bool(opener)
+    return opener
