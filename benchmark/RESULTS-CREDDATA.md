@@ -17,6 +17,7 @@ None of its content is in this repository. This file holds counts only.
 - 7 files named in the labels were not on disk and are left out.
 - Every file is staged as a newly added file, in 131 batches. Every tool checks the staged change with its default rules, offline.
 - Held-out split: 2,053 files from 65 of 337 repositories.
+- Measured at these commits of this repository: the tuning split at `c7d6d29`, the held-out split at `85aecb7`.
 
 | Tool | Version | Command | Status |
 | --- | --- | --- | --- |
@@ -30,7 +31,7 @@ None of its content is in this repository. This file holds counts only.
 
 After the first run, the rules for named secrets were changed using the training (tuning) split only: its missed lines and false reports were inspected, the held-out split's were not. [DESIGN.md](../DESIGN.md#tuning-on-creddata) lists the changes. "Before tuning" scores the positions saved from that first run on the same files.
 
-The training split was seen during tuning, so its after figures show what the changes did on the lines they were developed against and overstate what they do elsewhere. The held-out split was run once, after the last change, and nothing was changed after that run. **The held-out figures are the ones to quote.** The first run predates the `--include-tests` flag, so it has no figures with the flag; DESIGN.md gives the training split's, measured before the rules were changed.
+The training split was seen during tuning, so its after figures show what the changes did on the lines they were developed against and overstate what they do elsewhere. The held-out split was run once, after the last change, at commit `85aecb7`, and its result was not used to change the rules. Bugs found after that run were fixed later as ordinary bug fixes; these figures do not include those fixes, which DESIGN.md lists. **The held-out figures are the ones to quote.** The first run predates the `--include-tests` flag, so it has no figures with the flag; DESIGN.md gives the training split's, measured before the rules were changed.
 
 | Tool | Measure, by line | Before tuning | After, training split (seen during tuning) | After, held-out split |
 | --- | --- | --- | --- | --- |

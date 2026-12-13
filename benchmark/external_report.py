@@ -9,8 +9,8 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Sequence
 
-from benchmark.creddata import HELD_OUT, TUNING, CredData, LabelledFile
-from benchmark.external import ExternalRun, ToolRun
+from benchmark.creddata import HELD_OUT, SPLITS, TUNING, CredData, LabelledFile
+from benchmark.external import WHOLE_DATASET, ExternalRun, ToolRun
 from benchmark.linescore import LineScore, recall_by_category, score_lines
 from benchmark.report import percent, table
 from benchmark.scoring import score
@@ -85,10 +85,22 @@ def _setup_section(run: ExternalRun) -> str:
             if run.split
             else []
         ),
+        *([f"- {_measured_at(run)}"] if run.commits else []),
         "",
         table(["Tool", "Version", "Command", "Status"], rows),
     ]
     return "\n".join(lines)
+
+
+def _measured_at(run: ExternalRun) -> str:
+    """Which commit of this repository each part of the run used."""
+    commits = dict(run.commits)
+    if len(commits) == 1:
+        ((part, commit),) = commits.items()
+        scope = "" if part == WHOLE_DATASET else f" (the {part} split)"
+        return f"Measured at commit `{commit}`{scope} of this repository."
+    parts = [f"the {part} split at `{commits[part]}`" for part in SPLITS if part in commits]
+    return f"Measured at these commits of this repository: {', '.join(parts)}."
 
 
 _COMPARED = (PREFLIGHT_BLOCKING, PREFLIGHT_ALL, PREFLIGHT_WITH_TESTS)
@@ -144,6 +156,8 @@ def comparison_table(after: ExternalRun, before: ExternalRun) -> str:
 
 
 def _comparison_section(after: ExternalRun, before: ExternalRun) -> str:
+    commit = dict(after.commits).get(HELD_OUT)
+    held_out_commit = f", at commit `{commit}`" if commit else ""
     text = (
         "## Before and after tuning\n\n"
         "After the first run, the rules for named secrets were changed using the "
@@ -153,8 +167,10 @@ def _comparison_section(after: ExternalRun, before: ExternalRun) -> str:
         "the same files.\n\n"
         "The training split was seen during tuning, so its after figures show what the "
         "changes did on the lines they were developed against and overstate what they do "
-        "elsewhere. The held-out split was run once, after the last change, and nothing was "
-        "changed after that run. **The held-out figures are the ones to quote.** The first "
+        f"elsewhere. The held-out split was run once, after the last change{held_out_commit}, "
+        "and its result was not used to change the rules. Bugs found after that run were "
+        "fixed later as ordinary bug fixes; these figures do not include those fixes, which "
+        "DESIGN.md lists. **The held-out figures are the ones to quote.** The first "
         "run predates the `--include-tests` flag, so it has no figures with the flag; "
         "DESIGN.md gives the training split's, measured before the rules were changed.\n\n"
         + comparison_table(after, before)

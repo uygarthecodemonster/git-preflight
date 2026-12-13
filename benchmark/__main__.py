@@ -18,6 +18,7 @@ from benchmark.external import (
     merge_runs,
     run_external,
     save_findings,
+    source_commit,
 )
 from benchmark.external_report import render_external
 from benchmark.linescore import score_lines
@@ -122,6 +123,7 @@ def _run_creddata(
                 dataset,
                 jobs=jobs,
                 split=split,
+                commit=source_commit(),
                 progress=lambda done, total: console.print(
                     f"batch {done} of {total}", markup=False
                 ),

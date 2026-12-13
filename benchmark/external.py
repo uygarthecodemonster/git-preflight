@@ -13,6 +13,7 @@ kept, printed or written anywhere.
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -37,6 +38,10 @@ from benchmark.workspace import stage_copies
 # Large enough that start-up time does not dominate, small enough that one
 # slow batch does not hold up the rest for long.
 BATCH_BYTES = 8 * 1024 * 1024
+# This repository, whose commit a run records.
+REPOSITORY = Path(__file__).resolve().parent.parent
+# How a run of every file, not one split, is named.
+WHOLE_DATASET = "the whole dataset"
 # A batch is far more than anyone stages for one commit, and several run at
 # once. The limit only has to catch a tool that hangs. A limit that a slow
 # but working tool can hit would turn its speed into missed credentials.
@@ -83,6 +88,9 @@ class ExternalRun:
     tools: tuple[ToolRun, ...]
     batches: int
     split: str | None = None
+    # The commit of this repository each part was measured at, by split, or
+    # under WHOLE_DATASET for a run of everything. Empty when not recorded.
+    commits: tuple[tuple[str, str], ...] = ()
 
     @property
     def ran(self) -> tuple[ToolRun, ...]:
@@ -159,6 +167,23 @@ def _combine(name: str, results: Sequence[ToolResult]) -> ToolRun:
     )
 
 
+def source_commit(root: Path = REPOSITORY) -> str | None:
+    """The commit checked out in ``root``, noting uncommitted changes; None outside Git."""
+    try:
+        head = _git(root, "rev-parse", "--short=7", "HEAD")
+        changed = _git(root, "status", "--porcelain", "--untracked-files=no")
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return f"{head} with uncommitted changes" if changed else head
+
+
+def _git(root: Path, *arguments: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(root), *arguments], capture_output=True, text=True, check=True
+    )
+    return result.stdout.strip()
+
+
 def run_external(
     dataset: CredData,
     *,
@@ -167,10 +192,12 @@ def run_external(
     scanner: Scan = scan,
     progress: Progress | None = None,
     split: str | None = None,
+    commit: str | None = None,
 ) -> ExternalRun:
     """Stage the dataset batch by batch and collect what each tool reports.
 
     With ``split``, only the files of that split are staged and scored.
+    ``commit`` records which version of preflight and of this benchmark ran.
     """
     if split is not None:
         dataset = dataset.only(split)
@@ -187,7 +214,8 @@ def run_external(
             if progress is not None:
                 progress(number, len(batches))
     tools = tuple(_combine(name, results) for name, results in collected.items())
-    return ExternalRun(dataset, tools, len(batches), split)
+    commits = ((split or WHOLE_DATASET, commit),) if commit else ()
+    return ExternalRun(dataset, tools, len(batches), split, commits)
 
 
 def merge_runs(dataset: CredData, runs: Sequence[ExternalRun]) -> ExternalRun:
@@ -196,7 +224,7 @@ def merge_runs(dataset: CredData, runs: Sequence[ExternalRun]) -> ExternalRun:
     Each split is run on its own so that the held-out split can be run once,
     after detection was developed on the tuning split.
     """
-    splits = sorted(run.split or "the whole dataset" for run in runs)
+    splits = sorted(run.split or WHOLE_DATASET for run in runs)
     if splits != sorted(SPLITS):
         raise CredDataError(
             f"saved findings cover {', '.join(splits)}; merging needs one run of each split"
@@ -206,7 +234,8 @@ def merge_runs(dataset: CredData, runs: Sequence[ExternalRun]) -> ExternalRun:
     for name in names:
         parts = [tool for run in runs for tool in run.tools if tool.name == name]
         tools.append(_merge_tool(name, parts, missing=len(runs) - len(parts)))
-    return ExternalRun(dataset, tuple(tools), sum(run.batches for run in runs))
+    commits = tuple(pair for run in runs for pair in run.commits)
+    return ExternalRun(dataset, tuple(tools), sum(run.batches for run in runs), commits=commits)
 
 
 def _merge_tool(name: str, parts: Sequence[ToolRun], missing: int) -> ToolRun:
@@ -235,6 +264,7 @@ def save_findings(run: ExternalRun, path: Path) -> None:
     document = {
         "fingerprint": run.dataset.fingerprint,
         "split": run.split,
+        "commits": dict(run.commits),
         "batches": run.batches,
         "tools": [
             {
@@ -281,6 +311,9 @@ def load_findings(dataset: CredData, path: Path) -> ExternalRun:
         )
         split = document.get("split")
         scored = dataset if split is None else dataset.only(split)
-        return ExternalRun(scored, tools, document["batches"], split)
+        commits = tuple(
+            (str(key), str(value)) for key, value in document.get("commits", {}).items()
+        )
+        return ExternalRun(scored, tools, document["batches"], split, commits)
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise CredDataError(f"cannot read saved findings from {path}: {error}") from error

@@ -8,7 +8,7 @@ import pytest
 
 from benchmark import __main__ as cli
 from benchmark.creddata import CredData, LabelledFile, Span, split_of
-from benchmark.external import ExternalRun, ToolRun
+from benchmark.external import WHOLE_DATASET, ExternalRun, ToolRun
 from benchmark.external_report import (
     CATEGORY_MINIMUM,
     category_table,
@@ -188,6 +188,20 @@ class TestComparison:
         assert all("| not measured |" in row for row in rows)
         assert "gitleaks" not in comparison_table(after, before)
 
+    def test_the_held_out_commit_is_named_when_recorded(self) -> None:
+        after, before = self.runs()
+        assert "after the last change, and its result" in render_external(after, before)
+        recorded = ExternalRun(
+            after.dataset,
+            after.tools,
+            after.batches,
+            commits=(("tuning", "aaa1111"), ("held-out", "bbb2222")),
+        )
+        text = render_external(recorded, before)
+        assert "after the last change, at commit `bbb2222`, and its result" in text
+        assert "Bugs found after that run were fixed later" in text
+        assert "the tuning split at `aaa1111`, the held-out split at `bbb2222`." in text
+
     def test_the_section_comes_first_and_quotes_the_held_out_split(self) -> None:
         after, before = self.runs()
         text = render_external(after, before)
@@ -208,6 +222,15 @@ class TestDocument:
         assert "One repository alone holds 2 of them (100.0%)." in self.TEXT
         assert "## Without the largest repository" in self.TEXT
         assert "2 files named in the labels were not on disk" in self.TEXT
+
+    def test_the_commit_is_named_only_when_recorded(self) -> None:
+        assert "Measured at" not in self.TEXT
+        whole = ExternalRun(
+            RUN.dataset, RUN.tools, RUN.batches, commits=((WHOLE_DATASET, "abc1234"),)
+        )
+        assert "- Measured at commit `abc1234` of this repository." in render_external(whole)
+        split = ExternalRun(RUN.dataset, RUN.tools, RUN.batches, "tuning", (("tuning", "abc1234"),))
+        assert "Measured at commit `abc1234` (the tuning split)" in render_external(split)
 
     def test_every_tool_has_a_status(self) -> None:
         assert "| alpha | 1.2.3 | `alpha scan` | ran |" in self.TEXT
@@ -313,6 +336,7 @@ class TestCommandLine:
     ) -> None:
         tuning, held_out = tmp_path / "tuning.json", tmp_path / "held-out.json"
         base = ["--creddata", str(two_splits)]
+        monkeypatch.setattr(cli, "source_commit", lambda: "abc1234")
         assert cli.main([*base, "--split", "tuning", "--findings", str(tuning), "--write"]) == 0
         output = " ".join(capsys.readouterr().out.split())
         assert "1 labelled credentials, tuning split only" in output
@@ -327,7 +351,9 @@ class TestCommandLine:
         both = [*base, "--findings", str(tuning), "--findings", str(held_out), "--write"]
         assert cli.main(both) == 0
         assert "CredData: 2 labelled credentials" in " ".join(capsys.readouterr().out.split())
-        assert "split was run" not in results.read_text(encoding="utf-8")
+        written = results.read_text(encoding="utf-8")
+        assert "split was run" not in written
+        assert "the tuning split at `abc1234`, the held-out split at `abc1234`." in written
 
     def test_saved_findings_of_another_split_are_refused(
         self, two_splits: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]

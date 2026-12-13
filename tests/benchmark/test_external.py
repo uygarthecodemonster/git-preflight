@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -17,6 +19,7 @@ from benchmark.creddata import (
 from benchmark.external import (
     BATCH_TIMEOUT_SECONDS,
     TOOL_NAMES,
+    WHOLE_DATASET,
     ExternalRun,
     ToolRun,
     load_findings,
@@ -25,6 +28,7 @@ from benchmark.external import (
     run_external,
     save_findings,
     scan,
+    source_commit,
 )
 from benchmark.tools import (
     PREFLIGHT_ALL,
@@ -362,6 +366,37 @@ class TestSplits:
         assert merged.batches == 2
         assert merged.tools == whole.tools
 
+    def test_the_commit_of_each_run_is_saved_and_merged(
+        self, two_splits: CredData, tmp_path: Path
+    ) -> None:
+        runs = []
+        for split, commit in ((TUNING, "aaa1111"), (HELD_OUT, "bbb2222")):
+            run = run_external(two_splits, scanner=_everything, split=split, commit=commit)
+            target = tmp_path / f"{split}.json"
+            save_findings(run, target)
+            runs.append(load_findings(two_splits, target))
+        assert [run.commits for run in runs] == [
+            (("tuning", "aaa1111"),),
+            (("held-out", "bbb2222"),),
+        ]
+        merged = merge_runs(two_splits, runs)
+        assert dict(merged.commits) == {"tuning": "aaa1111", "held-out": "bbb2222"}
+
+    def test_a_run_of_everything_records_its_commit_as_such(self, two_splits: CredData) -> None:
+        run = run_external(two_splits, scanner=_everything, commit="ccc3333")
+        assert run.commits == ((WHOLE_DATASET, "ccc3333"),)
+        assert run_external(two_splits, scanner=_everything).commits == ()
+
+    def test_findings_saved_before_commits_were_recorded_still_load(
+        self, two_splits: CredData, tmp_path: Path
+    ) -> None:
+        run = run_external(two_splits, scanner=_everything, split=TUNING, commit="aaa1111")
+        target = tmp_path / "tuning.json"
+        save_findings(run, target)
+        document = target.read_text(encoding="utf-8")
+        target.write_text(document.replace('"commits": {\n  "tuning": "aaa1111"\n },', ""), "utf-8")
+        assert load_findings(two_splits, target) == replace(run, commits=())
+
     def test_a_tool_missing_from_one_split_did_not_run(self, two_splits: CredData) -> None:
         held_out = run_external(two_splits, scanner=_everything, split=HELD_OUT)
         tuning = run_external(two_splits, scanner=lambda repo: [], split=TUNING)
@@ -387,3 +422,25 @@ class TestSplits:
         runs = [ExternalRun(two_splits, (), batches=1, split=split) for split in splits]
         with pytest.raises(CredDataError, match="merging needs one run of each split"):
             merge_runs(two_splits, runs)
+
+
+class TestSourceCommit:
+    def _git(self, root: Path, *arguments: str) -> str:
+        identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com"]
+        command = ["git", "-C", str(root), *identity, *arguments]
+        return subprocess.run(command, capture_output=True, text=True, check=True).stdout.strip()
+
+    def test_names_the_commit_and_any_uncommitted_change(self, tmp_path: Path) -> None:
+        self._git(tmp_path, "init", "-q")
+        (tmp_path / "a.txt").write_text("one\n", encoding="utf-8")
+        self._git(tmp_path, "add", "a.txt")
+        self._git(tmp_path, "commit", "-q", "-m", "one")
+        head = self._git(tmp_path, "rev-parse", "--short=7", "HEAD")
+        assert source_commit(tmp_path) == head
+        (tmp_path / "untracked.txt").write_text("x\n", encoding="utf-8")
+        assert source_commit(tmp_path) == head
+        (tmp_path / "a.txt").write_text("two\n", encoding="utf-8")
+        assert source_commit(tmp_path) == f"{head} with uncommitted changes"
+
+    def test_outside_a_repository_there_is_none(self, tmp_path: Path) -> None:
+        assert source_commit(tmp_path / "absent") is None
