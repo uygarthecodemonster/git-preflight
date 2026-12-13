@@ -22,8 +22,8 @@ what these numbers can and cannot show.
 
 | Tool | Precision | Recall | F1 | False positive rate | TP | FP | FN | TN |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| git-preflight (blocking findings) | 100.0% | 87.2% | 93.2% | 0.0% | 41 | 0 | 6 | 60 |
-| git-preflight (all findings) | 93.3% | 89.4% | 91.3% | 5.0% | 42 | 3 | 5 | 57 |
+| git-preflight (blocking findings) | 100.0% | 89.4% | 94.4% | 0.0% | 42 | 0 | 5 | 60 |
+| git-preflight (all findings) | 93.5% | 91.5% | 92.5% | 5.0% | 43 | 3 | 4 | 57 |
 | gitleaks | 97.2% | 74.5% | 84.3% | 1.7% | 35 | 1 | 12 | 59 |
 | detect-secrets | 71.2% | 78.7% | 74.7% | 25.0% | 37 | 15 | 10 | 45 |
 
@@ -37,7 +37,7 @@ Secrets found, out of the cases in each category (higher is better):
 | private-key | 3 | 3 | 3 | 3 | 3 |
 | credential-in-url | 3 | 3 | 3 | 0 | 2 |
 | credential-assignment | 14 | 12 | 12 | 8 | 11 |
-| unlabelled-random | 4 | 0 | 1 | 1 | 1 |
+| unlabelled-random | 4 | 1 | 2 | 1 | 1 |
 
 Benign cases flagged, out of the cases in each category (lower is better):
 
@@ -56,11 +56,10 @@ Benign cases flagged, out of the cases in each category (lower is better):
 
 ### git-preflight (blocking findings)
 
-Secrets missed (6):
+Secrets missed (5):
 
 - `php-define-password` (credential-assignment): Database password in a PHP define call.
 - `csharp-connection-string` (credential-assignment): A password inside a .NET connection string.
-- `curl-bearer-header` (unlabelled-random): A bearer token in a curl header.
 - `curl-basic-auth` (unlabelled-random): User and password passed to curl.
 - `basic-auth-header-js` (unlabelled-random): A Basic authorization header holds an encoded user and password.
 - `hmac-key-unnamed-python` (unlabelled-random): A generated HMAC key under a name that says nothing.
@@ -71,11 +70,10 @@ Benign cases flagged (0):
 
 ### git-preflight (all findings)
 
-Secrets missed (5):
+Secrets missed (4):
 
 - `php-define-password` (credential-assignment): Database password in a PHP define call.
 - `csharp-connection-string` (credential-assignment): A password inside a .NET connection string.
-- `curl-bearer-header` (unlabelled-random): A bearer token in a curl header.
 - `curl-basic-auth` (unlabelled-random): User and password passed to curl.
 - `basic-auth-header-js` (unlabelled-random): A Basic authorization header holds an encoded user and password.
 

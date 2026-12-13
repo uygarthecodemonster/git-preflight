@@ -11,7 +11,11 @@ from preflight.models import DiffFile, DiffLine
 from preflight.paths import is_lockfile
 from preflight.rules.base import LineRule
 from preflight.rules.lexing import string_quotes
-from preflight.rules.secrets.generic import allows_bare_values, find_assignments
+from preflight.rules.secrets.generic import (
+    allows_bare_values,
+    find_assignments,
+    find_auth_headers,
+)
 from preflight.rules.secrets.tokens import find_known_tokens
 from preflight.rules.secrets.values import is_placeholder, redact_spans, shannon_entropy
 
@@ -101,6 +105,7 @@ class HighEntropyRule(LineRule):
                 content, bare_values=bare_values, quotes=string_quotes(file.path)
             )
         ]
+        claimed += [(item.start, item.end) for item in find_auth_headers(content)]
         for match in matches:
             start, end = match.span("value")
             value = match.group("value")

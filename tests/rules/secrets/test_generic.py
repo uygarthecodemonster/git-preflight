@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+
 import pytest
 
 from preflight.findings import Finding, Severity
@@ -232,3 +234,52 @@ def test_files_with_bare_values(path: str) -> None:
 @pytest.mark.parametrize("path", ["app.py", "main.go", "config.json", "config.toml", "README.md"])
 def test_files_without_bare_values(path: str) -> None:
     assert not allows_bare_values(path)
+
+
+def _basic(user: str, password: str) -> str:
+    return base64.b64encode(f"{user}:{password}".encode()).decode()
+
+
+BEARER = tokens.pseudo_random(32, seed="bearer")
+
+
+@pytest.mark.parametrize(
+    ("path", "line"),
+    [
+        ("api.md", f"Authorization: Basic {_basic('deploy', SECRET)}"),
+        ("client.py", f'headers = {{"Authorization": "Basic {_basic("ci-bot", SECRET)}"}}'),
+        ("ci.yml", f"      - Basic {_basic('ape', SECRET)}"),
+        ("call.sh", f'curl -H "Authorization: Bearer {BEARER}" https://api.internal/v1'),
+        ("Client.cs", f'var token = "Bearer {BEARER}";'),
+        ("client.js", f"fetch(url, {{ headers: {{ authorization: 'bearer {BEARER}' }} }})"),
+    ],
+)
+def test_authorization_header_values_are_flagged(path: str, line: str) -> None:
+    assert _keys(path, line) == ["Authorization"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Basic usage of the client is shown below.",
+        "Authorization: Basic <credentials>",
+        f"Authorization: Basic {_basic('user', 'pass')}",
+        f"Authorization: Basic {_basic('user', 'changeme')}",
+        f"Authorization: Basic {_basic('user', 'x1')}",
+        "Authorization: Basic " + base64.b64encode(b"no-colon-here").decode(),
+        "Authorization: Bearer <token>",
+        "Authorization: Bearer ${ACCESS_TOKEN}",
+        "Authorization: Bearer YOUR_ACCESS_TOKEN_HERE",
+        "Bearer authentication sends the token in a header.",
+        "Authorization: Bearer abc123",
+        "Authorization: Bearer " + "a" * 40,
+    ],
+)
+def test_authorization_header_placeholders_are_not_flagged(line: str) -> None:
+    assert _keys("api.md", line) == []
+
+
+def test_header_value_is_redacted_and_reported_once() -> None:
+    line = f'auth_token = "Bearer {BEARER}"'
+    (finding,) = _run(added_file("settings.py", [line]))
+    assert BEARER not in str(finding)

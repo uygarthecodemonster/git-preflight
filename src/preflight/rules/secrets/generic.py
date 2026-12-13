@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -68,6 +70,16 @@ _LOCATION_PREFIXES = ("/", "./", "../", "~/", "arn:")
 _WORDS_ONLY = re.compile(r"[.:]?[A-Za-z]+(?:[_.\-: /][A-Za-z]+)*")
 
 
+# ``Basic <base64 of user:password>`` and ``Bearer <token>``, the two schemes
+# of an HTTP Authorization header, wherever they appear on a line.
+_AUTH_SCHEME = re.compile(
+    r"(?<![A-Za-z])(?P<scheme>Basic|Bearer)\s+(?P<value>[A-Za-z0-9+/_.~-]{8,500}=*)(?![\w+/=.~-])",
+    re.IGNORECASE,
+)
+_MIN_BEARER_LENGTH = 20
+_MIN_BASIC_PASSWORD_LENGTH = 4
+
+
 @dataclass(frozen=True)
 class Assignment:
     """A credential-like name and the span of the literal assigned to it."""
@@ -104,6 +116,44 @@ def find_assignments(content: str, *, bare_values: bool, quotes: str = "") -> li
             continue
         found.append(Assignment(match.group("key"), *match.span(group)))
     return found
+
+
+def find_auth_headers(content: str) -> list[Assignment]:
+    """Return the credentials written as an HTTP ``Basic`` or ``Bearer`` value.
+
+    A Basic value must decode to ``user:password`` with a password that is
+    not a placeholder, which rules out prose such as "Basic usage". A Bearer
+    value must be long and mix letters and digits, which rules out
+    "Bearer token" and ``Bearer <token>``.
+    """
+    found = []
+    for match in _AUTH_SCHEME.finditer(content):
+        value = match.group("value")
+        if match.group("scheme").lower() == "basic":
+            ok = _is_basic_credential(value)
+        else:
+            ok = _is_bearer_token(value)
+        if ok:
+            found.append(Assignment("Authorization", *match.span("value")))
+    return found
+
+
+def _is_basic_credential(value: str) -> bool:
+    try:
+        decoded = base64.b64decode(value + "=" * (-len(value) % 4), validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError):
+        return False
+    user, colon, password = decoded.partition(":")
+    if not (user and colon and decoded.isprintable()):
+        return False
+    return len(password) >= _MIN_BASIC_PASSWORD_LENGTH and not is_placeholder(password)
+
+
+def _is_bearer_token(value: str) -> bool:
+    if len(value) < _MIN_BEARER_LENGTH or is_placeholder(value):
+        return False
+    has_letter = any(char.isalpha() for char in value)
+    return has_letter and any(char.isdigit() for char in value)
 
 
 def is_secret_name(name: str) -> bool:
@@ -151,7 +201,7 @@ class GenericSecretRule(LineRule):
 
     id = "PF002"
     name = "secret-assignment"
-    description = "An added line assigns a literal value to a credential-like name."
+    description = "An added line hardcodes a credential in a named value or an auth header."
     default_severity = Severity.ERROR
     fix = "Load the value from the environment or a secret manager instead of hardcoding it."
     # Fixtures hold dummy credentials. Known provider formats are still
@@ -168,6 +218,11 @@ class GenericSecretRule(LineRule):
             bare_values=allows_bare_values(file.path),
             quotes=string_quotes(file.path),
         )
+        assignments += [
+            header
+            for header in find_auth_headers(line.content)
+            if all(header.end <= item.start or header.start >= item.end for item in assignments)
+        ]
         known = find_known_tokens(line.content)
         # A value that PF001 already names precisely is not reported twice.
         fresh = [
