@@ -21,11 +21,13 @@ from benchmark.external import (
 from benchmark.tools import (
     PREFLIGHT_ALL,
     PREFLIGHT_BLOCKING,
+    PREFLIGHT_WITH_TESTS,
     TIMEOUT_SECONDS,
     Location,
     ToolFailure,
     ToolResult,
     run_preflight_views,
+    run_preflight_with_tests,
 )
 from benchmark.workspace import WorkspaceError, stage_copies
 from tests import tokens
@@ -106,6 +108,19 @@ def test_both_preflight_views_come_from_one_run(dataset: CredData, tmp_path: Pat
     assert (blocking.name, everything.name) == (PREFLIGHT_BLOCKING, PREFLIGHT_ALL)
     assert set(blocking.locations) <= set(everything.locations)
     assert blocking.flagged_paths == ("data/aaaa0001/src/f1.py",)
+
+
+def test_include_tests_also_checks_named_secrets_in_test_directories(tmp_path: Path) -> None:
+    target = tmp_path / "staged"
+    source = tmp_path / "settings.py"
+    source.write_text(f'db_password = "{tokens.pseudo_random(20, seed="bench")}"\n')
+    stage_copies(target, [("data/cccc0003/test/settings.py", source)])
+    blocking, _ = run_preflight_views(target)
+    with_tests = run_preflight_with_tests(target)
+    assert blocking.locations == ()
+    assert with_tests.name == PREFLIGHT_WITH_TESTS
+    assert with_tests.command == "preflight check --format json --include-tests"
+    assert with_tests.locations == (Location("data/cccc0003/test/settings.py", 1, 1),)
 
 
 class TestRunExternal:
@@ -215,15 +230,21 @@ class TestScan:
             limits.append(timeout)
             return ToolResult("detect-secrets", skipped="not installed")
 
+        def with_tests(repo: Path, *, timeout: float) -> ToolResult:
+            limits.append(timeout)
+            return ToolResult(PREFLIGHT_WITH_TESTS, flagged_paths=())
+
         monkeypatch.setattr("benchmark.external.run_preflight_views", broken)
+        monkeypatch.setattr("benchmark.external.run_preflight_with_tests", with_tests)
         monkeypatch.setattr("benchmark.external.run_gitleaks", gitleaks)
         monkeypatch.setattr("benchmark.external.run_detect_secrets", detect_secrets)
         results = scan(tmp_path)
-        assert limits == [BATCH_TIMEOUT_SECONDS] * 3
+        assert limits == [BATCH_TIMEOUT_SECONDS] * 4
         assert BATCH_TIMEOUT_SECONDS > TIMEOUT_SECONDS
         assert [(result.name, result.skipped) for result in results] == [
             (PREFLIGHT_BLOCKING, "failed: boom"),
             (PREFLIGHT_ALL, "failed: boom"),
+            (PREFLIGHT_WITH_TESTS, None),
             ("gitleaks", None),
             ("detect-secrets", "not installed"),
         ]

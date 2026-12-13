@@ -23,12 +23,14 @@ from benchmark.creddata import CredData, CredDataError, LabelledFile
 from benchmark.tools import (
     PREFLIGHT_ALL,
     PREFLIGHT_BLOCKING,
+    PREFLIGHT_WITH_TESTS,
     Location,
     ToolFailure,
     ToolResult,
     run_detect_secrets,
     run_gitleaks,
     run_preflight_views,
+    run_preflight_with_tests,
 )
 from benchmark.workspace import stage_copies
 
@@ -39,7 +41,13 @@ BATCH_BYTES = 8 * 1024 * 1024
 # once. The limit only has to catch a tool that hangs. A limit that a slow
 # but working tool can hit would turn its speed into missed credentials.
 BATCH_TIMEOUT_SECONDS = 3600.0
-TOOL_NAMES = (PREFLIGHT_BLOCKING, PREFLIGHT_ALL, "gitleaks", "detect-secrets")
+TOOL_NAMES = (
+    PREFLIGHT_BLOCKING,
+    PREFLIGHT_ALL,
+    PREFLIGHT_WITH_TESTS,
+    "gitleaks",
+    "detect-secrets",
+)
 _FAILED = "failed: "
 
 Scan = Callable[[Path], Sequence[ToolResult]]
@@ -108,6 +116,9 @@ def scan(repo: Path, timeout: float = BATCH_TIMEOUT_SECONDS) -> list[ToolResult]
     """Run every tool once on the staged changes of ``repo``."""
     results = _guarded(
         (PREFLIGHT_BLOCKING, PREFLIGHT_ALL), lambda: run_preflight_views(repo, timeout=timeout)
+    )
+    results += _guarded(
+        (PREFLIGHT_WITH_TESTS,), lambda: [run_preflight_with_tests(repo, timeout=timeout)]
     )
     results += _guarded(("gitleaks",), lambda: [run_gitleaks(repo, timeout=timeout)])
     results += _guarded(("detect-secrets",), lambda: [run_detect_secrets(repo, timeout=timeout)])

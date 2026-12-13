@@ -120,21 +120,34 @@ def locate_preflight(text: str, *, blocking_only: bool) -> list[Location]:
 
 PREFLIGHT_BLOCKING = "git-preflight (blocking findings)"
 PREFLIGHT_ALL = "git-preflight (all findings)"
+PREFLIGHT_WITH_TESTS = "git-preflight --include-tests (blocking findings)"
+_INCLUDE_TESTS = "--include-tests"
 
 
-def _preflight_report(repo: Path, timeout: float = TIMEOUT_SECONDS) -> str:
+def _preflight_report(
+    repo: Path, timeout: float = TIMEOUT_SECONDS, *, include_tests: bool = False
+) -> str:
     command = [sys.executable, "-m", "preflight", "check", "--format", "json"]
+    if include_tests:
+        command.append(_INCLUDE_TESTS)
     completed = _run(command, repo, timeout)
     if completed.returncode not in (0, 1):
         raise ToolFailure(f"preflight exited with {completed.returncode}: {completed.stderr}")
     return completed.stdout
 
 
-def _preflight_result(report: str, *, blocking_only: bool) -> ToolResult:
+def _preflight_result(
+    report: str, *, blocking_only: bool, include_tests: bool = False
+) -> ToolResult:
+    if include_tests:
+        name = PREFLIGHT_WITH_TESTS
+    else:
+        name = PREFLIGHT_BLOCKING if blocking_only else PREFLIGHT_ALL
+    command = "preflight check --format json"
     return ToolResult(
-        name=PREFLIGHT_BLOCKING if blocking_only else PREFLIGHT_ALL,
+        name=name,
         version=importlib.metadata.version("git-preflight"),
-        command="preflight check --format json",
+        command=f"{command} {_INCLUDE_TESTS}" if include_tests else command,
         flagged_paths=tuple(parse_preflight(report, blocking_only=blocking_only)),
         locations=tuple(locate_preflight(report, blocking_only=blocking_only)),
     )
@@ -162,6 +175,17 @@ def run_preflight_views(
         _preflight_result(report, blocking_only=True),
         _preflight_result(report, blocking_only=False),
     )
+
+
+def run_preflight_with_tests(repo: Path, *, timeout: float = TIMEOUT_SECONDS) -> ToolResult:
+    """Blocking findings of ``preflight check --include-tests``.
+
+    By default PF002 and PF003 skip test files and fixtures. This is the
+    same check with that opt-in flag, as a project that wants its tests
+    checked would run it.
+    """
+    report = _preflight_report(repo, timeout, include_tests=True)
+    return _preflight_result(report, blocking_only=True, include_tests=True)
 
 
 # --- detect-secrets --------------------------------------------------------
