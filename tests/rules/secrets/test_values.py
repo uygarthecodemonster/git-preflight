@@ -78,6 +78,8 @@ class TestIsPlaceholder:
             "sk_live_************************",
             "${API_KEY}",
             "$API_KEY",
+            "%DB_PASSWORD%",
+            "%RANDOM%@%RANDOM%",
             "{{ secrets.token }}",
             "{api_key}",
             "%(password)s",

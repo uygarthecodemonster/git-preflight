@@ -58,6 +58,11 @@ def test_finding_shape_and_redaction() -> None:
         ("config.yaml", "db_password: {}", "db_password"),
         ("config.yml", 'passwd: "{}"', "passwd"),
         (".env", "SECRET_KEY={}", "SECRET_KEY"),
+        # a shell command that sets a variable or passes an option
+        ("ci.sh", "PGPASSWORD={} psql -h db -U app", "PGPASSWORD"),
+        ("ci.yml", "  - run: docker run -e DB_USER=app -e DB_PASSWORD={} -d db", "DB_PASSWORD"),
+        ("run.sh", '  -e "ELASTIC_PASSWORD={}" \\', "ELASTIC_PASSWORD"),
+        ("backup.bat", "mysqldump -u app --password={} app > app.sql", "password"),
         (".env.production", "SMTP_PASSWORD={}", "SMTP_PASSWORD"),
         ("deploy.sh", "export API_TOKEN={}", "API_TOKEN"),
         ("app.properties", "spring.datasource.password={}", "spring.datasource.password"),
@@ -144,6 +149,12 @@ def test_flagged(path: str, template: str, key: str) -> None:
         # unquoted values in code are expressions
         ("settings.py", "password = hunter2hunter2"),
         ("main.go", "password := cfg.Hunter2Value9"),
+        ("settings.py", "connect(password=cfg.Hunter2Value9, host=h)"),
+        # shell and batch variables
+        ("run.sh", "API_TOKEN=${API_TOKEN:-dev} ./run"),
+        ("run.sh", "TOKEN=$(cat /run/secrets/token) ./run"),
+        ("setup.bat", "set passwd=%RANDOM%@%RANDOM% & call setup"),
+        ("setup.bat", "SET DB_PASSWORD=%1 && call migrate"),
     ],
 )
 def test_not_flagged(path: str, line: str) -> None:

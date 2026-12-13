@@ -25,9 +25,16 @@ _ANNOTATION = r"(?:\s*:\s*[A-Za-z_][\w.\[\]| ]*?)?"
 _OPERATOR = r"\s*(?::=|=>|[:=])\s*"
 _QUOTED_VALUE = r"(?P<quote>[\"'`])(?P<quoted>[^\"'`\s]{8,200})(?P=quote)"
 _BARE_VALUE = r"(?P<bare>[^\s\"'`,;#]{8,200})(?=\s*(?:[#;].*)?$)"
+# ``NAME=value`` with nothing around the ``=`` is how a shell command sets a
+# variable or passes an option, so the value may be followed by more of the
+# command: ``PGPASSWORD=value psql``, ``-e "DB_PASSWORD=value" \``,
+# ``--password=value``.
+_COMMAND_VALUE = r"=(?P<command>[^\s\"'`,;#]{8,200})(?=[\s\"'\\]|$)"
 
 _QUOTED_ONLY = re.compile(_NAME + _ANNOTATION + _OPERATOR + _QUOTED_VALUE)
-_QUOTED_OR_BARE = re.compile(_NAME + _ANNOTATION + _OPERATOR + f"(?:{_QUOTED_VALUE}|{_BARE_VALUE})")
+_QUOTED_OR_BARE = re.compile(
+    _NAME + _ANNOTATION + f"(?:{_OPERATOR}(?:{_QUOTED_VALUE}|{_BARE_VALUE})|{_COMMAND_VALUE})"
+)
 
 # File types where an unquoted right-hand side is a literal, not an expression.
 _BARE_VALUE_EXTENSIONS = frozenset(
@@ -123,7 +130,9 @@ def find_assignments(content: str, *, bare_values: bool, quotes: str = "") -> li
     pattern = _QUOTED_OR_BARE if bare_values else _QUOTED_ONLY
     found = []
     for match in pattern.finditer(content):
-        group = "quoted" if match.group("quoted") is not None else "bare"
+        group = next(
+            name for name in ("quoted", "bare", "command") if match.group(name) is not None
+        )
         if not (is_secret_name(match.group("key")) and _is_secret_value(match.group(group))):
             continue
         quote = match.group("quote")

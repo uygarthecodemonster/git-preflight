@@ -27,6 +27,8 @@ _COMMON_DEV_VALUES = frozenset(
     }
 )  # fmt: skip
 _REPEATED_CHARACTER = re.compile(r"(.)\1{5,}")
+# A Windows batch variable: ``%RANDOM%``, ``%DB_PASSWORD%``.
+_BATCH_VARIABLE = re.compile(r"%[A-Za-z_][A-Za-z0-9_]*%")
 _SEQUENCE_LENGTH = 6
 _MIN_LENGTH_FOR_ENTROPY = 12
 _MIN_SECRET_ENTROPY = 2.5
@@ -82,8 +84,8 @@ def is_placeholder(value: str) -> bool:
 
 
 def _is_reference(value: str) -> bool:
-    """True for template and variable syntax: ``${VAR}``, ``<key>``, ``{name}``."""
-    if any(marker in value for marker in _TEMPLATE_MARKERS):
+    """True for template and variable syntax: ``${VAR}``, ``<key>``, ``{name}``, ``%VAR%``."""
+    if any(marker in value for marker in _TEMPLATE_MARKERS) or _BATCH_VARIABLE.search(value):
         return True
     if value.startswith("$"):
         return True
