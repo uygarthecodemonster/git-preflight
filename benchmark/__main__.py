@@ -110,6 +110,11 @@ def _run_creddata(
                 raise CredDataError("--before compares runs on the whole dataset, not on a split")
         if findings and all(path.is_file() for path in findings):
             run = _saved_run(dataset, findings, split, console)
+            if before is not None and run.split is not None:
+                raise CredDataError(
+                    f"--before needs the whole dataset, but the saved findings cover only "
+                    f"the {run.split} split: pass the run of each split with --findings"
+                )
         elif len(findings) > 1:
             raise CredDataError("to merge saved findings, every --findings file must exist")
         else:

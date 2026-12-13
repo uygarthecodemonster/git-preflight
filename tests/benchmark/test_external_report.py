@@ -363,6 +363,22 @@ class TestCommandLine:
         assert cli.main([*base, "--before", str(saved)]) == 2
         assert "--before compares runs on the whole dataset" in capsys.readouterr().out
 
+    def test_before_needs_saved_findings_of_every_split(
+        self, two_splits: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        tuning, whole = tmp_path / "tuning.json", tmp_path / "whole.json"
+        assert (
+            cli.main(
+                ["--creddata", str(two_splits), "--findings", str(tuning), "--split", "tuning"]
+            )
+            == 0
+        )
+        assert cli.main(["--creddata", str(two_splits), "--findings", str(whole)]) == 0
+        capsys.readouterr()
+        options = ["--creddata", str(two_splits), "--before", str(whole), "--findings", str(tuning)]
+        assert cli.main(options) == 2
+        assert "cover only the tuning split" in " ".join(capsys.readouterr().out.split())
+
     def test_failed_and_skipped_tools_are_named(
         self, monkeypatch: pytest.MonkeyPatch, dataset: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
