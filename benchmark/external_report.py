@@ -154,8 +154,10 @@ def _comparison_section(after: ExternalRun, before: ExternalRun) -> str:
         "The training split was seen during tuning, so its after figures show what the "
         "changes did on the lines they were developed against and overstate what they do "
         "elsewhere. The held-out split was run once, after the last change, and nothing was "
-        "changed after that run. **The held-out figures are the ones to quote.** The "
-        "`--include-tests` flag did not exist before tuning.\n\n" + comparison_table(after, before)
+        "changed after that run. **The held-out figures are the ones to quote.** The first "
+        "run predates the `--include-tests` flag, so it has no figures with the flag; "
+        "DESIGN.md gives the training split's, measured before the rules were changed.\n\n"
+        + comparison_table(after, before)
     )
     reference = _split_score(after, "gitleaks", HELD_OUT)
     if reference is not None:
