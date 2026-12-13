@@ -16,7 +16,8 @@ from preflight.findings import Finding, Severity
 from preflight.models import DiffFile, DiffLine
 from preflight.rules.base import LineRule
 from preflight.rules.lexing import in_string, string_quotes
-from preflight.rules.secrets.values import is_placeholder, redact_spans
+from preflight.rules.secrets.values import is_placeholder
+from preflight.rules.sensitive import redact_line
 
 _EMAIL = re.compile(
     r"(?<![\w.%+-])(?P<local>[A-Za-z0-9][A-Za-z0-9._%+-]{0,63})@"
@@ -195,6 +196,6 @@ class PersonalDataRule(LineRule):
         ]
         if not found:
             return
-        snippet = redact_spans(line.content, [span for _, spans in found for span in spans])
+        snippet = redact_line(file.path, content)
         for kind, _ in found:
             yield self.finding(file, f"Possible personal data: {kind}", line=line, snippet=snippet)

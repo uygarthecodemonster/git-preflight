@@ -174,6 +174,8 @@ The reasoning is that a secret is generated and a placeholder is typed. Typed st
 
 A tool that finds a secret must not spread it. Every snippet in every output format shows the first four characters of the secret followed by `****`. Terminal scrollback, CI logs and SARIF uploads are all places a full secret would leak a second time. Four characters are enough to recognise which key it is.
 
+A snippet masks everything sensitive on its line, not only what its own rule matched: the tokens of PF001, the named values of PF002, the random strings of PF003, and the addresses, phone numbers and IBANs of PF011. Otherwise a warning about an email address would print the password next to it in full.
+
 ## The other rules
 
 - **PF004 debugger statements, PF005 debug output.** Patterns are grouped by file extension, because `print(` is debugging in Python and nothing special elsewhere. Full-line comments are skipped. A match inside a string literal that opens on the same line is skipped too: tests and error messages quote code. Which characters open a string depends on the file type (`rules/lexing.py`): Rust and the C family only treat `"` as a string quote, since `'` also starts a lifetime or a character, and prose files have no quotes at all, since an apostrophe there is punctuation.

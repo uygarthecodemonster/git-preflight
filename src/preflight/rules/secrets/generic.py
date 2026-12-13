@@ -15,7 +15,8 @@ from preflight.paths import is_lockfile
 from preflight.rules.base import LineRule
 from preflight.rules.lexing import string_opener, string_quotes
 from preflight.rules.secrets.tokens import find_known_tokens
-from preflight.rules.secrets.values import is_placeholder, redact_spans
+from preflight.rules.secrets.values import is_placeholder
+from preflight.rules.sensitive import redact_line
 
 # <name> <operator> <value>, where the name may be quoted or subscripted
 # (``"password": ...``, ``config["token"] = ...``) and may carry a type
@@ -147,6 +148,17 @@ def find_assignments(content: str, *, bare_values: bool, quotes: str = "") -> li
     return found
 
 
+def find_named_secrets(path: str, content: str) -> list[Assignment]:
+    """Every credential PF002 recognises on a line of the file at ``path``."""
+    found = find_assignments(
+        content, bare_values=allows_bare_values(path), quotes=string_quotes(path)
+    )
+    for extra in (*find_auth_headers(content), *find_query_parameters(content)):
+        if all(extra.end <= item.start or extra.start >= item.end for item in found):
+            found.append(extra)
+    return found
+
+
 def find_auth_headers(content: str) -> list[Assignment]:
     """Return the credentials written as an HTTP ``Basic`` or ``Bearer`` value.
 
@@ -256,14 +268,7 @@ class GenericSecretRule(LineRule):
         return not is_lockfile(file.path)
 
     def check_line(self, file: DiffFile, line: DiffLine) -> Iterator[Finding]:
-        assignments = find_assignments(
-            line.content,
-            bare_values=allows_bare_values(file.path),
-            quotes=string_quotes(file.path),
-        )
-        for extra in (*find_auth_headers(line.content), *find_query_parameters(line.content)):
-            if all(extra.end <= item.start or extra.start >= item.end for item in assignments):
-                assignments.append(extra)
+        assignments = find_named_secrets(file.path, line.content)
         known = find_known_tokens(line.content)
         # A value that PF001 already names precisely is not reported twice.
         fresh = [
@@ -275,9 +280,7 @@ class GenericSecretRule(LineRule):
         ]
         if not fresh:
             return
-        spans = [(item.start, item.end) for item in fresh]
-        spans += [(token.start, token.end) for token in known if token.sensitive]
-        snippet = redact_spans(line.content, spans)
+        snippet = redact_line(file.path, line.content)
         for assignment in fresh:
             message = f"Hardcoded credential assigned to '{assignment.key}'"
             yield self.finding(file, message, line=line, snippet=snippet)

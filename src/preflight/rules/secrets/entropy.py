@@ -18,7 +18,8 @@ from preflight.rules.secrets.generic import (
     find_query_parameters,
 )
 from preflight.rules.secrets.tokens import find_known_tokens
-from preflight.rules.secrets.values import is_placeholder, redact_spans, shannon_entropy
+from preflight.rules.secrets.values import is_placeholder, shannon_entropy
+from preflight.rules.sensitive import redact_line
 
 # Shorter strings cannot reach a meaningful entropy, and longer ones are
 # encoded data (images, certificates) far more often than credentials.
@@ -42,6 +43,37 @@ _BENIGN_CONTEXT = re.compile(
 _GENERATED_SUFFIXES = (
     ".min.js", ".min.css", ".map", ".svg", ".ipynb", ".snap", ".pem", ".crt", ".cer", ".pub",
 )  # fmt: skip
+
+
+def find_random_values(path: str, content: str) -> list[tuple[int, int]]:
+    """Spans of the random-looking values on a line that no other secret rule names."""
+    if _BENIGN_CONTEXT.search(content):
+        return []
+    bare_values = allows_bare_values(path)
+    matches = list(_QUOTED.finditer(content))
+    if bare_values:
+        matches += list(_BARE.finditer(content))
+    # Spans the more specific secret rules already report.
+    claimed = [(token.start, token.end) for token in find_known_tokens(content)]
+    claimed += [
+        (item.start, item.end)
+        for item in (
+            *find_assignments(content, bare_values=bare_values, quotes=string_quotes(path)),
+            *find_auth_headers(content),
+            *find_query_parameters(content),
+        )
+    ]
+    found: list[tuple[int, int]] = []
+    for match in matches:
+        start, end = match.span("value")
+        if any(start < other_end and end > other_start for other_start, other_end in claimed):
+            continue
+        value = match.group("value")
+        if is_placeholder(value) or not looks_random(value):
+            continue
+        claimed.append((start, end))
+        found.append((start, end))
+    return found
 
 
 def looks_random(value: str) -> bool:
@@ -91,34 +123,11 @@ class HighEntropyRule(LineRule):
         return not is_lockfile(file.path)
 
     def check_line(self, file: DiffFile, line: DiffLine) -> Iterator[Finding]:
-        content = line.content
-        if _BENIGN_CONTEXT.search(content):
+        found = find_random_values(file.path, line.content)
+        if not found:
             return
-        bare_values = allows_bare_values(file.path)
-        matches = list(_QUOTED.finditer(content))
-        if bare_values:
-            matches += list(_BARE.finditer(content))
-        # Spans the more specific secret rules already report.
-        claimed = [(token.start, token.end) for token in find_known_tokens(content)]
-        claimed += [
-            (item.start, item.end)
-            for item in find_assignments(
-                content, bare_values=bare_values, quotes=string_quotes(file.path)
-            )
-        ]
-        claimed += [
-            (item.start, item.end)
-            for item in (*find_auth_headers(content), *find_query_parameters(content))
-        ]
-        for match in matches:
-            start, end = match.span("value")
-            value = match.group("value")
-            if any(start < other_end and end > other_start for other_start, other_end in claimed):
-                continue
-            if is_placeholder(value) or not looks_random(value):
-                continue
-            claimed.append((start, end))
-            snippet = redact_spans(content, [(start, end)])
+        snippet = redact_line(file.path, line.content)
+        for _ in found:
             yield self.finding(
                 file, "High-entropy string, possibly a secret", line=line, snippet=snippet
             )

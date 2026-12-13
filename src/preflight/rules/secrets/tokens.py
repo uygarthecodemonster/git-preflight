@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from preflight.findings import Finding, Severity
 from preflight.models import DiffFile, DiffLine
 from preflight.rules.base import LineRule
-from preflight.rules.secrets.values import is_placeholder, redact_spans
+from preflight.rules.secrets.values import is_placeholder
+from preflight.rules.sensitive import redact_line
 
 _SECRET_GROUP = "secret"
 
@@ -153,7 +154,6 @@ class KnownTokenRule(LineRule):
         tokens = find_known_tokens(line.content)
         if not tokens:
             return
-        spans = [(token.start, token.end) for token in tokens if token.sensitive]
-        snippet = redact_spans(line.content, spans)
+        snippet = redact_line(file.path, line.content)
         for token in tokens:
             yield self.finding(file, f"{token.name} detected", line=line, snippet=snippet)
