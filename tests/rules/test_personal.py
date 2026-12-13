@@ -6,6 +6,8 @@ file holds no complete one and its own check stays quiet.
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from benchmark.tools import SECRET_RULES, parse_preflight
@@ -229,3 +231,23 @@ class TestNotAddresses:
     @pytest.mark.parametrize("line", [f'AUTHOR = "{ADA}"', f"x = 1  # ask {ADA}", f"'''{ADA}'''"])
     def test_an_address_in_a_python_string_or_comment_is_found(self, line: str) -> None:
         assert _spans(find_emails, line, "setup.py") == [ADA]
+
+
+class TestWhatFollows:
+    def test_a_number_running_on_into_a_word_is_not_a_phone_number(self) -> None:
+        assert find_phone_numbers(DUTCH_MOBILE + "abc1") == []
+        assert find_phone_numbers(DUTCH_MOBILE + "_v2") == []
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "+1" + "2" * 40 + "a" * 50_000,
+            "+" + "2" * 50_000,
+            (" +" + "2" * 200) * 250,
+            (" +" + "2" * 34) * 1_500,
+        ],
+    )
+    def test_long_lines_take_linear_time(self, line: str) -> None:
+        started = time.perf_counter()
+        find_phone_numbers(line)
+        assert time.perf_counter() - started < 1.0

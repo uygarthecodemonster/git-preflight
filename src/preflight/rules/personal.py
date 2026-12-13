@@ -52,7 +52,11 @@ _FILE_EXTENSIONS = frozenset(
 
 # ``+`` and a country code, then groups of digits separated by a space, a
 # dot, a dash or brackets: ``+31 6 1234 5678``, ``+1 (415) 555-0142``.
-_PHONE = re.compile(r"(?<![\w+.])\+[1-9]\d{0,2}(?:[ .-]?\(?\d{1,5}\)?){1,6}(?![\w.]*\d)")
+# Every group after the first starts with a separator, so a run of digits
+# can be split only one way and a failed match cannot backtrack through it.
+_PHONE = re.compile(r"(?<![\w+.])\+[1-9]\d*(?:(?:[ .-]\(?|\(|\)[ .-]?)\d+)*")
+# A number that runs on into an identifier or a decimal is not a phone number.
+_RUNS_ON = re.compile(r"[\w.]*\d")
 _MIN_PHONE_DIGITS = 8
 _MAX_PHONE_DIGITS = 15  # the longest number E.164 allows
 # In North America, 555-0100 to 555-0199 after any area code are fictional.
@@ -141,6 +145,8 @@ def find_phone_numbers(content: str) -> list[tuple[int, int]]:
     for match in _PHONE.finditer(content):
         digits = re.sub(r"\D", "", match.group())
         if not _MIN_PHONE_DIGITS <= len(digits) <= _MAX_PHONE_DIGITS:
+            continue
+        if _RUNS_ON.match(content, match.end()):
             continue
         if is_placeholder(digits) or _FICTIONAL_PHONE.match(digits):
             continue
