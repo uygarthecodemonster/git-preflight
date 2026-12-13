@@ -89,6 +89,11 @@ _AUTH_SCHEME = re.compile(
     r"(?<![A-Za-z])(?P<scheme>Basic|Bearer)\s+(?P<value>[A-Za-z0-9+/_.~-]{8,500}=*)(?![\w+/=.~-])",
     re.IGNORECASE,
 )
+# A parameter of a URL query string or a form body: ``?token=...&``.
+_QUERY_PARAMETER = re.compile(
+    r"[?&](?P<key>[A-Za-z_][A-Za-z0-9_.-]*)=(?P<value>[^&\s\"'`#<>()\[\]{},;\\]{8,200})"
+    r"(?=[&\s\"'`#<>)\]},;\\]|$)"
+)
 _MIN_BEARER_LENGTH = 20
 _MIN_BASIC_PASSWORD_LENGTH = 4
 
@@ -160,6 +165,20 @@ def find_auth_headers(content: str) -> list[Assignment]:
         if ok:
             found.append(Assignment("Authorization", *match.span("value")))
     return found
+
+
+def find_query_parameters(content: str) -> list[Assignment]:
+    """Return the credentials passed as URL query or form parameters.
+
+    ``https://api.example.com/v1?access_token=...`` and
+    ``otpauth://totp/app?secret=...`` hold the credential in the link itself,
+    in any file type.
+    """
+    return [
+        Assignment(match.group("key"), *match.span("value"))
+        for match in _QUERY_PARAMETER.finditer(content)
+        if is_secret_name(match.group("key")) and _is_secret_value(match.group("value"))
+    ]
 
 
 def _is_basic_credential(value: str) -> bool:
@@ -242,11 +261,9 @@ class GenericSecretRule(LineRule):
             bare_values=allows_bare_values(file.path),
             quotes=string_quotes(file.path),
         )
-        assignments += [
-            header
-            for header in find_auth_headers(line.content)
-            if all(header.end <= item.start or header.start >= item.end for item in assignments)
-        ]
+        for extra in (*find_auth_headers(line.content), *find_query_parameters(line.content)):
+            if all(extra.end <= item.start or extra.start >= item.end for item in assignments):
+                assignments.append(extra)
         known = find_known_tokens(line.content)
         # A value that PF001 already names precisely is not reported twice.
         fresh = [

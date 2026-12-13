@@ -311,3 +311,33 @@ def test_header_value_is_redacted_and_reported_once() -> None:
     line = f'auth_token = "Bearer {BEARER}"'
     (finding,) = _run(added_file("settings.py", [line]))
     assert BEARER not in str(finding)
+
+
+@pytest.mark.parametrize(
+    ("path", "template", "key"),
+    [
+        ("client.py", 'url = f"https://api.internal/v1?access_token={}&p={{p}}"', "access_token"),
+        ("README.md", "    curl 'https://hooks.internal/bot?token={}&channel=%23ops'", "token"),
+        ("Auth.java", 'String body = "grant_type=password&client_secret={}";', "client_secret"),
+        ("totp.rb", "uri = 'otpauth://totp/app:ada?secret={}&issuer=app'", "secret"),
+        ("links.html", '<a href="https://share.internal/s/abc?password={}">files</a>', "password"),
+    ],
+)  # fmt: skip
+def test_credentials_in_query_strings_are_flagged(path: str, template: str, key: str) -> None:
+    assert _keys(path, template.format(SECRET)) == [key]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'url = "https://api.internal/v1?token=" + token',
+        'url = f"https://api.internal/v1?token={token}&page=2"',
+        "    curl 'https://api.internal/v1?api_key=YOUR_API_KEY'",
+        "    curl 'https://api.internal/v1?api_key=<your-key>'",
+        'url = "https://api.internal/v1?token_type=bearer-v2&page=2"',
+        'url = "https://login.internal/oauth?response_type=token&client_id=web-app-42"',
+        'url = "https://api.internal/v1?password_reset=true&user=ada-lovelace-42"',
+    ],
+)
+def test_query_parameters_without_a_credential_are_not_flagged(line: str) -> None:
+    assert _keys("client.py", line) == []
