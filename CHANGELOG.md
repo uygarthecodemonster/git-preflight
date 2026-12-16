@@ -6,7 +6,7 @@ Rule IDs, exit codes, config keys and the JSON `schema_version` are the public i
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-13
+## [0.1.0] - 2026-12-16
 
 First version.
 
